@@ -262,6 +262,56 @@ export interface StartPendingSyncResult {
   status: PendingSyncStatus;
 }
 
+/** One «تحديث كل البوليصات من DHL» run, in business terms (PostgreSQL only). */
+export interface UpdateAllRun {
+  id: number;
+  status: 'running' | 'paused' | 'completed' | 'cancelled';
+  pause_reason: string | null;
+  total: number;
+  processed: number;
+  remaining: number;
+  percent: number;
+  /** DHL brought something new (a new event or a new status). */
+  updated: number;
+  /** DHL answered, nothing new (includes those the automatic sync refreshed meanwhile). */
+  unchanged: number;
+  synced_meanwhile: number;
+  /** Delivered shipments — never asked again. */
+  delivered_skipped: number;
+  no_longer_tracked: number;
+  failed: number;
+  failed_breakdown: { dhl_no_data: number; rejected: number; temporary: number };
+  failures: Array<{ awb: string; reason: 'dhl_no_data' | 'rejected' | 'temporary'; error_code: string | null; attempts: number; normalized_status: string | null }>;
+  started_at: string;
+  finished_at: string | null;
+  duration_seconds: number;
+  started_by: number | null;
+}
+
+/** GET /shipment-tracking/sync-all */
+export interface UpdateAllStatus {
+  /** Undelivered shipments a new run would check now. */
+  eligible: number;
+  /** Delivered shipments a run skips (final status, never asked again). */
+  delivered: number;
+  run: UpdateAllRun | null;
+  /** Another run («مزامنة الفواتير» / admin backfill) is busy — only one at a time. */
+  other_running: { id: number; kind: 'pending_sync' | 'backfill' } | null;
+  blocked: SyncBlockedReason | null;
+  /** The Backend's automatic sweep (every undelivered shipment, every 15 minutes, UTC :00/:15/:30/:45). */
+  auto: { interval_minutes: number; enabled: boolean; last_cycle_at: string | null; last_success_at: string | null; next_slot_at: string; continuing: boolean } | null;
+}
+
+export interface StartUpdateAllResult {
+  started: boolean;
+  already_running: boolean;
+  other_kind?: boolean;
+  nothing_to_sync: boolean;
+  run_id: number | null;
+  queued: number;
+  status: UpdateAllStatus;
+}
+
 const BASE = '/shipment-tracking';
 
 // Reads straight from the API (no cache: the page re-reads on realtime
@@ -308,6 +358,14 @@ export const shipmentTrackingService = {
   /** «مزامنة الفواتير»: the Backend queues the current «بانتظار المزامنة» AWBs itself (no ids sent). */
   async startPendingSync(): Promise<StartPendingSyncResult> {
     return api.post<StartPendingSyncResult>(`${BASE}/admin/pending-sync`, {});
+  },
+  /** «تحديث كل البوليصات من DHL»: eligible / delivered counts, the latest run, the automatic sweep. */
+  async updateAllStatus(signal?: AbortSignal): Promise<UpdateAllStatus> {
+    return api.get<UpdateAllStatus>(`${BASE}/sync-all`, { signal });
+  },
+  /** «تحديث كل البوليصات من DHL»: the Backend queues every undelivered shipment itself (no ids sent); its worker asks DHL. */
+  async startUpdateAll(): Promise<StartUpdateAllResult> {
+    return api.post<StartUpdateAllResult>(`${BASE}/sync-all`, {});
   },
   /** After a 401/403 stop (credentials fixed on the server): background tracking resumes. Sends nothing to DHL. */
   async resumeSync(): Promise<unknown> {

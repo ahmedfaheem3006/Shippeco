@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
-import { AlertTriangle, ArrowRight, Copy, Download, ExternalLink, FileText, Loader2, Package, PackageSearch, Printer, RefreshCw, Search, ShieldAlert, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Copy, Download, ExternalLink, FileText, Loader2, Package, PackageSearch, Printer, RefreshCw, Search, ShieldAlert, Truck } from 'lucide-react';
 import { useAuthStore } from '../hooks/useAuthStore';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 import { ApiError } from '../utils/apiClient';
@@ -194,6 +194,7 @@ export const ShipmentTrackingDetailsPage: React.FC = () => {
   const picked = formatLocal(d.pickup_local, d.pickup_gmt_offset);
   const problem = syncProblemText(d);
   const cooldownLeft = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+  const isDelivered = d.normalized_status === 'DELIVERED';
   const latest = d.events[0];
   const canDocs = canShipment(role, 'download_documents');
   const docAvailable = !!d.awb_document?.available;
@@ -234,13 +235,19 @@ export const ShipmentTrackingDetailsPage: React.FC = () => {
                   </button>
                 </>
               )}
-              {canRefresh && (
+              {canRefresh && (isDelivered ? (
+                // delivered = final: SHIPPEC never asks DHL again (the Backend refuses it too)
+                <button type="button" disabled data-testid="refresh-delivered" title="تم تسليم الشحنة — حالتها نهائية ولا تُطلب تحديثات أخرى من DHL"
+                  className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-900/15 text-green-700 dark:text-green-300 text-xs font-bold min-h-[44px] whitespace-nowrap cursor-not-allowed">
+                  <CheckCircle2 size={14} /> تم التسليم — حالة نهائية
+                </button>
+              ) : (
                 <button type="button" onClick={() => void refresh()} disabled={refreshing || cooldownLeft > 0}
                   className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold min-h-[44px] whitespace-nowrap">
                   {refreshing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
                   {refreshing ? 'جاري التحديث…' : cooldownLeft > 0 ? `تحديث الحالة (${cooldownLeft})` : 'تحديث الحالة من DHL'}
                 </button>
-              )}
+              ))}
             </div>
           )}
         </div>

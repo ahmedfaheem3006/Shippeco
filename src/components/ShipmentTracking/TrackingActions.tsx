@@ -26,6 +26,8 @@ import {
 import { describeApiError } from '../../utils/apiErrors';
 import { formatAwb, formatLocal, formatRiyadh, rowBadge } from './trackingUtils';
 import { VERIFY_MAX_AWBS, awbCount, parseAwbInput, verifyFailureText } from './verifyAwbs';
+import { AutoSweepNote, UpdateAllButton, UpdateAllDialog, UpdateAllProgress, UpdateAllSummary } from './UpdateAllSync';
+import { useUpdateAll } from './useUpdateAll';
 
 const VERIFY_CHUNK = 5;
 const POLL_MS = 5_000;
@@ -294,10 +296,17 @@ function SyncDialog({ open, onClose, onStarted }: { open: boolean; onClose: () =
 
 type Run = NonNullable<PendingSyncStatus['run']>;
 
-export const TrackingActions: React.FC<{ refreshKey?: number; onChanged: () => void }> = ({ refreshKey = 0, onChanged }) => {
+/**
+ * `isAdmin`: «تحقق البوليصة» and «مزامنة الفواتير» (admin only, as before);
+ * «تحديث كل البوليصات من DHL» is shown to admin and manager (the Backend re-checks).
+ */
+export const TrackingActions: React.FC<{ refreshKey?: number; onChanged: () => void; isAdmin?: boolean }> = ({ refreshKey = 0, onChanged, isAdmin = true }) => {
   const panelId = useId();
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const updateAll = useUpdateAll({ refreshKey, onChanged });
+  const [updateAllOpen, setUpdateAllOpen] = useState(false);
+  const openRun = updateAll.running ? updateAll.status?.run ?? null : null;
   const [st, setSt] = useState<PendingSyncStatus | null>(null);
   const [finished, setFinished] = useState<Run | null>(null);
   /** The run this page watched while it ran: only its completion is announced. */
@@ -320,7 +329,7 @@ export const TrackingActions: React.FC<{ refreshKey?: number; onChanged: () => v
       if (run.status === 'completed') { setFinished(run); changed.current(); }
     }
   }, []);
-  const load = useCallback(() => shipmentTrackingService.pendingSyncStatus().then(apply, () => undefined), [apply]);
+  const load = useCallback(() => (isAdmin ? shipmentTrackingService.pendingSyncStatus().then(apply, () => undefined) : Promise.resolve()), [apply, isAdmin]);
   useEffect(() => { void load(); }, [load, refreshKey]);
   const running = st?.run?.status === 'running';
   useEffect(() => {
@@ -333,15 +342,26 @@ export const TrackingActions: React.FC<{ refreshKey?: number; onChanged: () => v
   const pct = running && run && run.total ? Math.min(100, Math.round((run.processed / run.total) * 100)) : 0;
   return (
     <section aria-label="إجراءات متابعة البوليصة" data-testid="tracking-actions" className="space-y-3">
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap gap-2">
-        <button type="button" onClick={() => setVerifyOpen((v) => !v)} aria-expanded={verifyOpen} aria-controls={panelId}
-          className={`${BTN} ${BTN_SECONDARY} ${verifyOpen ? '!border-indigo-300 !bg-indigo-50 !text-indigo-700 dark:!bg-indigo-900/30 dark:!text-indigo-200' : ''}`}>
-          <ShieldCheck size={18} className="text-indigo-600 dark:text-indigo-300 shrink-0" /> تحقق البوليصة
-        </button>
-        <button type="button" onClick={() => setDialogOpen(true)} disabled={running || dialogOpen} aria-busy={running || undefined} className={`${BTN} ${BTN_PRIMARY}`}>
-          {running ? <><Loader2 size={18} className="animate-spin shrink-0" /> جاري المزامنة...</> : <><RefreshCw size={18} className="shrink-0" /> مزامنة الفواتير</>}
-        </button>
+      <div className={`grid grid-cols-1 ${isAdmin ? 'min-[360px]:grid-cols-2' : ''} sm:flex sm:flex-wrap gap-2`}>
+        <div className={isAdmin ? 'min-[360px]:col-span-2 sm:contents' : 'contents'}>
+          <UpdateAllButton status={updateAll.status} running={updateAll.running} onOpen={() => { void updateAll.reload(); setUpdateAllOpen(true); }} />
+        </div>
+        {isAdmin && (
+          <>
+            <button type="button" onClick={() => setVerifyOpen((v) => !v)} aria-expanded={verifyOpen} aria-controls={panelId}
+              className={`${BTN} ${BTN_SECONDARY} ${verifyOpen ? '!border-indigo-300 !bg-indigo-50 !text-indigo-700 dark:!bg-indigo-900/30 dark:!text-indigo-200' : ''}`}>
+              <ShieldCheck size={18} className="text-indigo-600 dark:text-indigo-300 shrink-0" /> تحقق البوليصة
+            </button>
+            <button type="button" onClick={() => setDialogOpen(true)} disabled={running || dialogOpen} aria-busy={running || undefined} className={`${BTN} ${BTN_SECONDARY}`}>
+              {running ? <><Loader2 size={18} className="animate-spin shrink-0" /> جاري المزامنة...</> : <><RefreshCw size={18} className="shrink-0" /> مزامنة الفواتير</>}
+            </button>
+          </>
+        )}
       </div>
+
+      <AutoSweepNote status={updateAll.status} />
+      {openRun && <UpdateAllProgress run={openRun} blocked={updateAll.status?.blocked ?? null} />}
+      {updateAll.finished && <UpdateAllSummary run={updateAll.finished} onDismiss={updateAll.dismiss} />}
 
       {running && run && (
         <div className="rounded-2xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/50 dark:bg-indigo-900/10 px-4 py-3 space-y-2" data-testid="pending-sync-progress" role="status">
@@ -373,7 +393,8 @@ export const TrackingActions: React.FC<{ refreshKey?: number; onChanged: () => v
 
       {verifyOpen && <VerifyPanel id={panelId} onClose={() => setVerifyOpen(false)} onChanged={onChanged} />}
 
-      <SyncDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onStarted={apply} />
+      {isAdmin && <SyncDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onStarted={apply} />}
+      <UpdateAllDialog open={updateAllOpen} status={updateAll.status} onClose={() => setUpdateAllOpen(false)} onStart={updateAll.start} />
     </section>
   );
 };

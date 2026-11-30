@@ -302,7 +302,8 @@ export const ShipmentTrackingPage: React.FC = () => {
         {counts?.last_synced_at && <span className="text-xs text-slate-500">آخر مزامنة مع DHL: <span className="font-bold">{timeAgo(counts.last_synced_at)}</span></span>}
       </header>
 
-      {role === 'admin' && <TrackingActions refreshKey={syncKey} onChanged={refreshAll} />}
+      {/* «تحديث كل البوليصات من DHL»: admin + manager (Backend: UPDATE_ALL_ROLES); verification / «مزامنة الفواتير»: admin */}
+      {(role === 'admin' || role === 'manager') && <TrackingActions refreshKey={syncKey} onChanged={refreshAll} isAdmin={role === 'admin'} />}
 
       {integration && !integration.usable && (
         <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-900/15 px-4 py-3 text-xs font-semibold text-amber-800 dark:text-amber-300" role="status">

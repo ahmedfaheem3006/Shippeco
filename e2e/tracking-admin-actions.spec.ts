@@ -72,16 +72,16 @@ async function noHorizontalScroll(page: Page, label: string) {
 test.use({ launchOptions: { slowMo: 0 }, video: 'off', trace: 'off', locale: 'ar-SA' })
 
 for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [320, 700]] as const) {
-  test(`top of the page at ${w}px: only the two actions; verification, sync confirmation, progress and the normal search work`, async ({ page }) => {
+  test(`top of the page at ${w}px: only the three actions; verification, sync confirmation, progress and the normal search work`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })
     const st = await base(page)
     await page.goto('/shipment-tracking')
     const bar = page.getByTestId('tracking-actions')
     await expect(bar).toBeVisible()
     await expect(page.locator('[data-tracking-awb]:visible').first()).toBeVisible()
-    // exactly the two primary actions, fully visible inside the viewport, and none of the old metrics
+    // exactly the three actions («تحديث كل البوليصات من DHL» first), fully visible inside the viewport, and none of the old metrics
     const buttons = bar.getByRole('button')
-    await expect(buttons).toHaveText(['تحقق البوليصة', 'مزامنة الفواتير'])
+    await expect(buttons).toHaveText(['تحديث كل البوليصات من DHL', 'تحقق البوليصة', 'مزامنة الفواتير'])
     for (const b of await buttons.all()) {
       const box = (await b.boundingBox())!
       expect(box.x).toBeGreaterThanOrEqual(0)

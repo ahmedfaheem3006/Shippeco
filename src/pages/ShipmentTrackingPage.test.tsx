@@ -6,6 +6,7 @@ import type { TrackingDetails, TrackingItem, TrackingSummary } from '../services
 const svc = vi.hoisted(() => ({
   list: vi.fn(), summary: vi.fn(), details: vi.fn(), refresh: vi.fn(), lookup: vi.fn(),
   verifyAwbs: vi.fn(), pendingSyncStatus: vi.fn(), startPendingSync: vi.fn(), downloadAwbDocument: vi.fn(), downloadAwbBundle: vi.fn(), resumeSync: vi.fn(),
+  updateAllStatus: vi.fn(), startUpdateAll: vi.fn(),
 }))
 vi.mock('../services/shipmentTracking.service', () => ({ shipmentTrackingService: svc }))
 const dhl = vi.hoisted(() => ({ get: vi.fn(), getPickup: vi.fn(), downloadDocument: vi.fn() }))
@@ -46,6 +47,8 @@ const summary = (): TrackingSummary => ({
   countries: { origin: [{ code: 'SA', count: 12 }], destination: [{ code: 'AE', count: 7 }] },
   integration: { enabled: true, env: 'production', usable: true, syncEnabled: true, syncIntervalMinutes: 30, features: { tracking: true, trackingLookup: true } },
 })
+const UA_AUTO = { interval_minutes: 15, enabled: true, last_cycle_at: '2026-11-30T12:00:05Z', last_success_at: '2026-11-30T12:00:40Z', next_slot_at: '2026-11-30T12:15:00.000Z', continuing: false }
+const UA_IDLE = { eligible: 1121, delivered: 4698, run: null, other_running: null, blocked: null, auto: UA_AUTO }
 const page = (items: TrackingItem[], total = items.length, totalPages = 1) => ({ items, pagination: { page: 1, limit: 20, total, totalPages } })
 
 function Where() { const l = useLocation(); return <div data-testid="where">{l.pathname}{l.search}</div> }
@@ -63,6 +66,7 @@ afterEach(() => cleanup())
 beforeEach(() => {
   vi.clearAllMocks()
   auth.role = 'employee'
+  svc.updateAllStatus.mockResolvedValue(UA_IDLE)
   svc.summary.mockResolvedValue(summary())
   svc.list.mockResolvedValue(page([item('9988679120'), item('1234567890', { normalized_status: null, last_synced_at: null, current_description: null, last_event_local: null, pickup_local: null, freshness: 'pending', invoice_id: null, invoice_number: null, client_id: null, customer_name: null, receiver_name: 'Gulf Retail' })]))
 })
@@ -239,7 +243,9 @@ describe('/shipment-tracking/:awb — details', () => {
     expect(screen.getByText('EXPRESS WORLDWIDE')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'ملصق الشحن' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'ملصق الشحن الكامل' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /تحديث الحالة من DHL/ })).toBeTruthy()
+    // delivered = final: no «تحديث الحالة من DHL» any more (the Backend refuses it too)
+    expect(screen.queryByRole('button', { name: /تحديث الحالة من DHL/ })).toBeNull()
+    expect((screen.getByTestId('refresh-delivered') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('«ملصق الشحن الكامل» comes FIRST (above the single documents) and downloads the complete DHL PDF of the AWB — never a new shipment; unavailable → a clear message', async () => {
@@ -406,7 +412,7 @@ describe('«متابعة البوليصة» — the two admin actions («تحق�
     auth.role = 'admin'
     renderApp()
     const bar = await actions()
-    expect(within(bar).getAllByRole('button').map((b) => b.textContent!.trim())).toEqual(['تحقق البوليصة', 'مزامنة الفواتير'])
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent!.trim())).toEqual(['تحديث كل البوليصات من DHL', 'تحقق البوليصة', 'مزامنة الفواتير'])
     await screen.findAllByRole('row')
     const text = document.body.textContent!
     for (const gone of ['تم تسجيل', 'فحص الفواتير', 'تحقق تجريبي', 'حجم الدفعة', 'بدء المزامنة الأولية', 'الحصة', 'فاصل الطلبات', 'طلبات DHL اليوم', 'دفعات رفضتها DHL', 'بوالص في كل طلب', 'إيقاف مؤقت']) {
@@ -565,5 +571,153 @@ describe('«متابعة البوليصة» — the two admin actions («تحق�
     const dialog = await screen.findByTestId('sync-dialog')
     expect((await within(dialog).findByRole('alert')).textContent).toContain('التتبع من DHL غير مفعّل على الخادم')
     expect((within(dialog).getByRole('button', { name: /بدء المزامنة/ }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('«متابعة البوليصة» — «تحديث كل البوليصات من DHL» + the automatic 15-minute sweep', () => {
+  const run = (over: Record<string, unknown> = {}) => ({
+    id: 31, status: 'running', pause_reason: null, total: 1500, processed: 250, remaining: 1250, percent: 16.7, updated: 180, unchanged: 45, synced_meanwhile: 0,
+    delivered_skipped: 20, no_longer_tracked: 0, failed: 5, failed_breakdown: { dhl_no_data: 3, rejected: 1, temporary: 1 }, failures: [],
+    started_at: '2026-11-30T12:00:00Z', finished_at: null, duration_seconds: 75, started_by: 1, ...over,
+  })
+  const bar = () => screen.findByTestId('tracking-actions')
+
+  it('roles: manager sees only «تحديث كل البوليصات من DHL»; admin sees it first; employee / viewer / accountant see no action; the automatic sweep is stated', async () => {
+    auth.role = 'manager'
+    renderApp()
+    expect(within(await bar()).getAllByRole('button').map((b) => b.textContent!.trim())).toEqual(['تحديث كل البوليصات من DHL'])
+    expect(svc.pendingSyncStatus).not.toHaveBeenCalled() // the admin-only status is never asked by a manager
+    const note = await screen.findByTestId('auto-sweep-note')
+    expect(note.textContent).toContain('التحديث التلقائي من DHL كل 15 دقيقة لكل البوالص غير المسلّمة — حتى دون فتح الموقع')
+    expect(note.textContent).toContain('الدورة التالية:')
+    cleanup()
+    for (const role of ['employee', 'viewer', 'accountant']) {
+      auth.role = role
+      renderApp()
+      await screen.findAllByRole('row')
+      expect([role, screen.queryByTestId('update-all-button')]).toEqual([role, null])
+      cleanup()
+    }
+  })
+
+  it('confirmation (to update / delivered skipped) → ONE start (double click safe) → live progress → an honest summary with the failed AWBs → page refreshed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      auth.role = 'manager'
+      let resolveStart!: (v: unknown) => void
+      svc.startUpdateAll.mockReturnValue(new Promise((r) => { resolveStart = r }))
+      renderApp()
+      fireEvent.click(await screen.findByTestId('update-all-button'))
+      const dialog = await screen.findByTestId('update-all-dialog')
+      expect(within(dialog).getByTestId('update-all-eligible').textContent).toContain('1,121')
+      expect(within(dialog).getByTestId('update-all-delivered').textContent).toContain('4,698')
+      expect(dialog.textContent).toContain('قراءة التتبع فقط — لا ينشئ شحنات ولا يحجز استلامًا')
+      const start = within(dialog).getByTestId('update-all-start')
+      fireEvent.click(start)
+      fireEvent.click(start)
+      expect(svc.startUpdateAll).toHaveBeenCalledTimes(1)
+      svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, run: run() })
+      resolveStart({ started: true, already_running: false, nothing_to_sync: false, run_id: 31, queued: 1500, status: { ...UA_IDLE, run: run() } })
+
+      const progress = await screen.findByTestId('update-all-progress')
+      expect(progress.textContent).toContain('جاري تحديث البوليصات من DHL...')
+      expect(within(progress).getByTestId('update-all-processed').textContent).toContain('تمت معالجة 250 من 1,500')
+      expect(within(progress).getByTestId('update-all-processed').textContent).toContain('16.7%')
+      for (const [id, v] of [['update-all-updated', '180'], ['update-all-unchanged', '45'], ['update-all-skipped', '20'], ['update-all-failed', '5'], ['update-all-remaining', '1,250']]) {
+        expect([id, within(progress).getByTestId(id).textContent]).toEqual([id, expect.stringContaining(v)])
+      }
+      expect(progress.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('17')
+      const btn = screen.getByTestId('update-all-button') as HTMLButtonElement
+      expect(btn.disabled).toBe(true)
+      expect(btn.textContent).toContain('جاري تحديث البوليصات من DHL...')
+
+      // finished with failures → never a plain success message
+      const summaryCalls = svc.summary.mock.calls.length
+      const listCalls = svc.list.mock.calls.length
+      svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, run: run({
+        status: 'completed', processed: 1500, remaining: 0, percent: 100, updated: 1100, unchanged: 372, delivered_skipped: 20, failed: 8,
+        failures: [{ awb: '0123456789', reason: 'dhl_no_data', error_code: 'DHL_NOT_FOUND', attempts: 1, normalized_status: 'IN_TRANSIT' }, { awb: '5550001111', reason: 'rejected', error_code: 'DHL_BAD_REQUEST', attempts: 1, normalized_status: null }],
+        finished_at: '2026-11-30T12:09:30Z', duration_seconds: 570,
+      }) })
+      await vi.advanceTimersByTimeAsync(4_100)
+      const done = await screen.findByTestId('update-all-done')
+      expect(done.getAttribute('data-outcome')).toBe('with_failures')
+      expect(done.textContent).toContain('اكتمل تحديث البوليصات من DHL — تعذر تحديث 8')
+      for (const [label, v] of [['إجمالي ما تم فحصه', '1,500'], ['تم تحديثها', '1,100'], ['بدون تغيير', '372'], ['مسلّمة تم تخطيها', '20'], ['تعذر تحديثها', '8'], ['المدة', '9 دقيقة و30 ثانية']]) {
+        expect(done.textContent).toContain(`${label}${v}`)
+      }
+      expect(done.textContent).toContain('آخر مزامنة')
+      const failed = within(done).getByTestId('update-all-failures')
+      expect(within(failed).getByRole('link', { name: '0123456789' }).getAttribute('href')).toBe('/shipment-tracking/0123456789') // leading zero kept
+      expect(failed.textContent).toContain('لا تتوفر بيانات من DHL')
+      expect(failed.textContent).toContain('رفضت DHL رقم البوليصة')
+      expect(svc.summary.mock.calls.length).toBeGreaterThan(summaryCalls)
+      expect(svc.list.mock.calls.length).toBeGreaterThan(listCalls)
+      expect((screen.getByTestId('update-all-button') as HTMLButtonElement).disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a clean run: «اكتمل تحديث البوليصات من DHL» (success)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      auth.role = 'admin'
+      svc.pendingSyncStatus.mockResolvedValue({ eligible: 0, run: null, blocked: null })
+      svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, run: run({ processed: 10, total: 40, remaining: 30, percent: 25, failed: 0 }) })
+      renderApp()
+      await screen.findByTestId('update-all-progress')
+      svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, run: run({ status: 'completed', total: 40, processed: 40, remaining: 0, percent: 100, updated: 12, unchanged: 28, failed: 0, finished_at: '2026-11-30T12:02:00Z', duration_seconds: 42 }) })
+      await vi.advanceTimersByTimeAsync(4_100)
+      const done = await screen.findByTestId('update-all-done')
+      expect(done.getAttribute('data-outcome')).toBe('success')
+      expect(done.textContent).toContain('اكتمل تحديث البوليصات من DHL')
+      expect(done.textContent).not.toContain('تعذر تحديث 0')
+      expect(done.textContent).toContain('المدة42 ثانية')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cannot start: another sync running, DHL sync switched off, nothing undelivered — explained, nothing sent', async () => {
+    auth.role = 'manager'
+    svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, other_running: { id: 4, kind: 'pending_sync' } })
+    renderApp()
+    expect((await screen.findByTestId('update-all-button') as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+
+    svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, blocked: 'sync_disabled', auto: { ...UA_AUTO, enabled: false } })
+    renderApp()
+    fireEvent.click(await screen.findByTestId('update-all-button'))
+    const dialog = await screen.findByTestId('update-all-dialog')
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('المزامنة مع DHL متوقفة على الخادم')
+    expect((within(dialog).getByTestId('update-all-start') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('auto-sweep-note').textContent).toContain('التحديث التلقائي من DHL متوقف على الخادم')
+    cleanup()
+
+    svc.updateAllStatus.mockResolvedValue({ ...UA_IDLE, eligible: 0 })
+    renderApp()
+    fireEvent.click(await screen.findByTestId('update-all-button'))
+    const d2 = await screen.findByTestId('update-all-dialog')
+    expect(d2.textContent).toContain('لا توجد بوالص غير مسلّمة لتحديثها الآن.')
+    expect((within(d2).getByTestId('update-all-start') as HTMLButtonElement).disabled).toBe(true)
+    expect(svc.startUpdateAll).not.toHaveBeenCalled()
+  })
+
+  it('details: a delivered shipment cannot be refreshed (final status) — no request; an undelivered one still can', async () => {
+    auth.role = 'admin'
+    svc.details.mockResolvedValue(details('9988679120', { normalized_status: 'DELIVERED', raw_status: 'OK', delivered_local: '2026-11-01 10:00:00', delivered_gmt_offset: '+04:00' }))
+    renderApp('/shipment-tracking/9988679120')
+    const btn = await screen.findByTestId('refresh-delivered')
+    expect((btn as HTMLButtonElement).disabled).toBe(true)
+    expect(btn.textContent).toContain('تم التسليم — حالة نهائية')
+    expect(screen.queryByRole('button', { name: /تحديث الحالة من DHL/ })).toBeNull()
+    fireEvent.click(btn)
+    expect(svc.refresh).not.toHaveBeenCalled()
+    cleanup()
+    svc.details.mockResolvedValue(details('9988679120'))
+    renderApp('/shipment-tracking/9988679120')
+    expect(await screen.findByRole('button', { name: /تحديث الحالة من DHL/ })).toBeTruthy()
+    expect(screen.queryByTestId('refresh-delivered')).toBeNull()
   })
 })
