@@ -25,10 +25,8 @@ const WA_DEFAULT_TEMPLATES: WaTemplates = {
 
 \u{1F9FE} *الفاتورة رقم:* #{رقم_الفاتورة}
 \u{1F4B0} *المبلغ:* {المبلغ} ر.س
-\u{23F3} *الحالة:* بانتظار الدفع
+\u{23F3} *الحالة:* {حالة_الدفع}
 {رابط_الدفع}
-
-\u{26A0} سيتم إرسال بوليصة الشحن بعد إتمام الدفع.
 
 شكراً لثقتك \u{1F31F}`,
   collection: `مرحباً {اسم_العميل} \u{1F44B}
@@ -85,7 +83,29 @@ export const WA_TEMPLATE_VARIABLES: Array<{ token: string; label: string }> = [
   { token: '{رابط_التتبع}', label: 'رابط التتبع' },
   { token: '{رابط_الدفع}', label: 'رابط الدفع' },
   { token: '{التاريخ}', label: 'التاريخ' },
+  { token: '{حالة_الدفع}', label: 'حالة الدفع' },
 ]
+
+/** «⚠ سيتم إرسال بوليصة الشحن بعد إتمام الدفع.» — removed from the payment
+ *  request (Backend migration 051 does the same for stored templates). */
+const REMOVED_PAYMENT_LINE = /(\r?\n)*[^\r\n]*سيتم إرسال بوليصة الشحن بعد إتمام الدفع[^\r\n]*/g
+const FIXED_UNPAID_STATUS = '\u{23F3} *الحالة:* بانتظار الدفع'
+
+/** Brings a template saved before migration 051 (e.g. this browser's cache)
+ *  in line with it: no removed line, the real payment status. */
+export function sanitizeWaTemplate(key: WaTemplateKey, template: string): string {
+  let out = template.replace(REMOVED_PAYMENT_LINE, '')
+  if (key === 'unpaid') out = out.split(FIXED_UNPAID_STATUS).join('\u{23F3} *الحالة:* {حالة_الدفع}')
+  return out
+}
+
+/** Arabic payment status for messages («⏳ *الحالة:* …»). */
+export function paymentStatusArabic(status: string | undefined | null): string {
+  if (status === 'paid') return 'مدفوعة'
+  if (status === 'partial') return 'مدفوعة جزئياً'
+  if (status === 'returned') return 'مرتجعة'
+  return 'بانتظار الدفع'
+}
 
 function formatDate(d: string) {
   const date = new Date(d)
@@ -106,7 +126,7 @@ export function normalizeWaTemplates(input: unknown): WaTemplates {
     const v = obj[k]
     if (typeof v === 'string') {
       // Final fix: remove any replacement characters (U+FFFD) that might be in localStorage from previous corrupt sessions
-      out[k] = v.replace(/\ufffd/g, '')
+      out[k] = sanitizeWaTemplate(k, v.replace(/\ufffd/g, ''))
     }
   }
   return out
@@ -147,14 +167,13 @@ export function applyWaTemplate(
   extraVars?: Record<string, string>,
 ) {
   const cached = templates ? null : readWaTemplatesCache()
-  const src = (
+  const src = sanitizeWaTemplate(templateKey, (
     templates?.[templateKey] ??
     cached?.[templateKey] ??
     WA_DEFAULT_TEMPLATES[templateKey] ??
     ''
-  ).trim()
+  )).trim()
 
-  let msg = src
   const trackingUrl =
     inv.awb
       ? `https://www.dhl.com/sa-en/home/tracking.html?tracking-id=${inv.awb}&submit=1`
@@ -181,9 +200,16 @@ export function applyWaTemplate(
     رابط_الدفع: inv.paymentUrl || '',
     رابط_البوليصة: '',
     التاريخ: formatDate(inv.date),
+    حالة_الدفع: paymentStatusArabic(inv.status),
     ...(extraVars ?? {}),
   }
 
+  return renderWaTemplate(src, vars)
+}
+
+/** Fills {متغير} tokens and drops the lines left empty by empty values. */
+export function renderWaTemplate(src: string, vars: Record<string, string>): string {
+  let msg = src
   for (const [k, v] of Object.entries(vars)) {
     msg = msg.replace(new RegExp(`\\{${k}\\}`, 'g'), v || '')
   }

@@ -1007,3 +1007,83 @@
   background: rgba(6, 78, 59, 0.25);
   color: #6ee7b7;
 }
+
+/* «نسخ الفاتورة» */
+.copyNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.875rem;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.copyNotice > span {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.copyNoticeError {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+:global(.dark) .copyNotice {
+  border-color: rgba(129, 140, 248, 0.35);
+  background: rgba(49, 46, 129, 0.25);
+  color: #c7d2fe;
+}
+
+:global(.dark) .copyNoticeError {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(127, 29, 29, 0.25);
+  color: #fecaca;
+}
+
+.copiedItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.copiedItemText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.copiedItemPrice {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.copiedItemRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  color: #ef4444;
+  flex-shrink: 0;
+}
+
+.copiedItemRemove:hover {
+  background: #fef2f2;
+}
+
+:global(.dark) .copiedItem {
+  border-color: #334155;
+}

@@ -222,3 +222,98 @@ export function toDraftFromInvoice(inv: Invoice): InvoiceDraftInput {
   }
 }
 
+
+/** The notes («ملاحظات ووصف الفاتورة») of a brand-new invoice — editable text,
+ *  one empty line between the two sections. */
+export const DEFAULT_INVOICE_NOTES = 'المرسل :\n\nالمستلم :'
+
+/** GET /invoices/:id/duplicate-template — reusable data of an existing invoice. */
+export type InvoiceCopyTemplate = {
+  source: { id: number; invoice_number: string | null; from_dhl_shipment: boolean }
+  client: { id: number | null; name: string; phone: string; email: string }
+  carrier: string
+  shipping_type: string
+  total: string
+  weight: string
+  final_weight: string
+  dimensions: string
+  payment_method: string
+  collection_category: string
+  code_type: string
+  notes: string
+  shipper: { same_as_client: boolean; name: string; phone: string; address: string } | null
+  receiver: { name: string; phone: string; address: string; country: string; country_code: string } | null
+  items: Array<{ description: string; quantity: number; unit_price: number; total: number }>
+}
+
+const ITEM_TYPES = ['شحن دولي', 'شحن داخلي', 'تغيير عنوان', 'فرق وزن', 'توصيل', 'أخرى']
+const CARRIERS = ['DHL Express', 'Aramex', 'FedEx', 'SMSA', 'Naqel', 'J&T Express', 'أخرى']
+const PAYMENT_ROUTES = ['تحويل بنكي', 'سداد إلكتروني']
+
+function carrierOption(raw: string): string {
+  const c = raw.trim()
+  if (!c) return ''
+  if (/dhl/i.test(c)) return 'DHL Express'
+  return CARRIERS.find((x) => x.toLowerCase() === c.toLowerCase()) ?? 'أخرى'
+}
+
+/**
+ * «نسخ الفاتورة» → the New Invoice form. Identity, payment and shipment data
+ * of the original are never part of the template (Backend invoiceDuplicate),
+ * and the form starts as a brand-new invoice: today, unpaid, no AWB, no
+ * carrier cost. `countryNames` = the receiver-country options (English names).
+ */
+export function draftFromCopyTemplate(t: InvoiceCopyTemplate, todayIso: string, countryNames: string[] = []): InvoiceDraftInput {
+  const base = createNewInvoiceDraftInput(todayIso)
+  const receiver = t.receiver
+  let receiverCountry = base.receiverCountry
+  let receiverAddress = receiver?.address ?? ''
+  const byName = (name: string) => countryNames.find((n) => n.toLowerCase() === name.trim().toLowerCase())
+  if (receiver?.country) {
+    receiverCountry = byName(receiver.country) ?? receiver.country
+  } else if (receiver?.country_code) {
+    let name: string | undefined
+    try { name = new Intl.DisplayNames(['en'], { type: 'region' }).of(receiver.country_code) } catch { name = undefined }
+    const match = name ? byName(name) : undefined
+    if (receiver.country_code === 'SA') receiverCountry = 'Saudi Arabia'
+    else if (match) receiverCountry = match
+    else receiverAddress = [receiverAddress, name || receiver.country_code].filter(Boolean).join(' — ')
+  }
+  return {
+    ...base,
+    client: t.client.name,
+    clientId: t.client.id ?? undefined,
+    phone: t.client.phone,
+    clientEmail: t.client.email,
+    collection_category: t.collection_category || 'B',
+    itemType: ITEM_TYPES.includes(t.shipping_type) ? t.shipping_type : base.itemType,
+    carrier: carrierOption(t.carrier),
+    price: t.total,
+    weight: t.weight,
+    final_weight: t.final_weight,
+    dimensions: t.dimensions,
+    payment: PAYMENT_ROUTES.includes(t.payment_method) ? t.payment_method : '',
+    codeType: t.code_type === 'qrcode' ? 'qrcode' : 'barcode',
+    // the original's notes win (even empty) — the default is for a blank invoice only
+    details: t.notes,
+    shipperSameAsClient: t.shipper ? t.shipper.same_as_client : true,
+    shipperName: t.shipper && !t.shipper.same_as_client ? t.shipper.name : '',
+    shipperPhone: t.shipper && !t.shipper.same_as_client ? t.shipper.phone : '',
+    shipperAddress: t.shipper?.address ?? '',
+    receiverName: receiver?.name ?? '',
+    receiverPhone: receiver?.phone ?? '',
+    receiverAddress,
+    receiverCountry,
+    items: t.items.length
+      ? t.items.map((it) => {
+          const desc = it.description || 'بند'
+          const at = desc.indexOf(' - ')
+          return {
+            type: at > 0 ? desc.slice(0, at) : desc,
+            details: at > 0 ? desc.slice(at + 3) : '',
+            price: Number(it.total || it.unit_price || 0),
+          } as InvoiceItem
+        })
+      : undefined,
+  }
+}

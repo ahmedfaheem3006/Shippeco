@@ -2,6 +2,7 @@ import { unifiedService } from './unifiedService';
 import { readDailyDecimal } from '../utils/dailyReport';
 import type { InvoiceProfitSummary } from '../utils/invoiceProfit';
 import type { Invoice, InvoiceReceipt } from '../utils/models';
+import type { InvoiceCopyTemplate } from '../utils/invoiceWizard';
 
 export const invoiceService = {
 
@@ -213,6 +214,12 @@ export const invoiceService = {
     const { api } = await import('../utils/apiClient');
     const result = await api.post(`/invoices/${id}/assign`, { employeeId });
     return result;
+  },
+
+  /** «نسخ الفاتورة»: the reusable data of an invoice for a NEW invoice (never cached). */
+  async getDuplicateTemplate(invoiceId: string | number): Promise<InvoiceCopyTemplate> {
+    const { api } = await import('../utils/apiClient');
+    return api.get<InvoiceCopyTemplate>(`/invoices/${encodeURIComponent(String(invoiceId))}/duplicate-template`);
   },
 
   async getTransferReceipts(invoiceId: string | number): Promise<InvoiceReceipt[]> {

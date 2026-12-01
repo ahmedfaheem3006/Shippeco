@@ -22,7 +22,8 @@ import {
   Clock, Eye, Edit3, Plus, Trash2, MessageSquare,
   RotateCcw, X, ListTodo, User, Download,
   UserPlus,
-  FileSpreadsheet, TrendingUp, TrendingDown
+  FileSpreadsheet, TrendingUp, TrendingDown,
+  CopyPlus, ClipboardCopy, Truck, Loader2,
 } from 'lucide-react'
 import { ExportDialog } from '../components/shared/ExportDialog'
 import { QuickAddCustomerModal } from '../components/shared/QuickAddCustomerModal'
@@ -32,7 +33,9 @@ import {
   fmtSigned, netProfitOf, profitStatusOf, type ProfitFilter,
 } from '../utils/invoiceProfit'
 import { useSettingsStore } from '../hooks/useSettingsStore'
-import { downloadInvoicePDF } from '../utils/pdfGenerator'
+import { useInvoicePdfDownload } from '../hooks/useInvoicePdfDownload'
+import { copyInvoicePaymentMessage, copyShipmentTrackingMessage } from '../utils/invoiceMessageActions'
+import { NO_SHIPMENT_AWB_MESSAGE, invoiceShipmentAwb } from '../utils/invoiceMessages'
 import { PAYMENT_EVENTS, useRealtimeRefresh } from '../hooks/useRealtimeRefresh'
 import { describeOpenError } from '../utils/notificationTarget'
 
@@ -95,6 +98,7 @@ export function InvoicesPage() {
   const storeInvoices = useInvoicesStore((s) => s.invoices)
   const user = useAuthStore((s) => s.user)
   const invoiceTemplate = useSettingsStore((s) => s.invoiceTemplate)
+  const pdf = useInvoicePdfDownload()
   const [mutating, setMutating] = useState(false)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [wizardKey, setWizardKey] = useState(0)
@@ -393,6 +397,16 @@ export function InvoicesPage() {
 
   const handleAddItem = (id: string) => setAddItemInvoiceId(id)
 
+  // «نسخ الفاتورة»: a NEW invoice pre-filled from this one (New Invoice page).
+  const handleDuplicate = (id: string) => navTo(`/new-invoice?copyFrom=${encodeURIComponent(id)}`)
+  const handleCopyShipmentMessage = (inv: Invoice) => {
+    if (!invoiceShipmentAwb(inv)) {
+      hotToast.error(NO_SHIPMENT_AWB_MESSAGE, { id: `copy-awb-${inv.id}` })
+      return
+    }
+    void copyShipmentTrackingMessage(inv.id)
+  }
+
   const handleCollect = (id: string) => {
     const inv = findInvoice(id)
     if (!inv || !inv.phone) return
@@ -545,8 +559,12 @@ export function InvoicesPage() {
   }
 
   /* ── Action Button Component ── */
-  const ActionBtn = ({ icon: Icon, label, onClick, color = 'gray', disabled = false }: {
+  const ActionBtn = ({ icon: Icon, label, onClick, color = 'gray', disabled = false, unavailable = false, busy = false, testId }: {
     icon: any; label: string; onClick: () => void; color?: string; disabled?: boolean
+    /** Looks disabled but stays clickable, so its reason (toast) can be shown. */
+    unavailable?: boolean
+    busy?: boolean
+    testId?: string
   }) => {
     const colors: Record<string, string> = {
       blue: 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20',
@@ -560,11 +578,15 @@ export function InvoicesPage() {
       <button
         type="button"
         title={label}
+        aria-label={label}
+        aria-disabled={unavailable || undefined}
+        aria-busy={busy || undefined}
+        data-testid={testId}
         onClick={onClick}
-        disabled={disabled}
-        className={`p-1.5 rounded-lg transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed ${colors[color] || colors.gray}`}
+        disabled={disabled || busy}
+        className={`p-1.5 rounded-lg transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed ${unavailable ? 'opacity-30 cursor-not-allowed' : ''} ${colors[color] || colors.gray}`}
       >
-        <Icon size={16} strokeWidth={2} />
+        {busy ? <Loader2 size={16} strokeWidth={2} className="animate-spin" /> : <Icon size={16} strokeWidth={2} />}
       </button>
     )
   }
@@ -878,17 +900,29 @@ export function InvoicesPage() {
                         </td>
 
                         <td className="px-3 py-3">
-                          <div className="flex items-center gap-0.5">
+                          <div className="flex items-center gap-0.5" data-testid={`invoice-actions-${inv.id}`}>
                             <ActionBtn icon={Eye} label="عرض" onClick={() => handleView(String(inv.id))} color="blue" />
                             <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />
+                            <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />
                             {invoiceTemplate && (
-                              <ActionBtn icon={Download} label="تحميل PDF" onClick={() => downloadInvoicePDF(inv, invoiceTemplate)} color="red" />
+                              <ActionBtn icon={Download} label="تحميل PDF" onClick={() => void pdf.download(inv, invoiceTemplate)} color="red" busy={pdf.isBusy(inv.id)} testId="invoice-pdf" />
                             )}
                             <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />
                             <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />
                             {inv.phone && (
                               <ActionBtn icon={MessageSquare} label="واتساب" onClick={() => handleCollect(String(inv.id))} color="whatsapp" disabled={mutating} />
                             )}
+                            {inv.status !== 'returned' && (
+                              <ActionBtn icon={ClipboardCopy} label="نسخ رسالة مطالبة الواتس" onClick={() => void copyInvoicePaymentMessage(inv.id)} color="whatsapp" testId="invoice-copy-payment-message" />
+                            )}
+                            <ActionBtn
+                              icon={Truck}
+                              label={invoiceShipmentAwb(inv) ? 'نسخ رسالة البوليصة وتتبعها' : NO_SHIPMENT_AWB_MESSAGE}
+                              onClick={() => handleCopyShipmentMessage(inv)}
+                              color="blue"
+                              unavailable={!invoiceShipmentAwb(inv)}
+                              testId="invoice-copy-shipment-message"
+                            />
                             <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating || isDeleting} />
                           </div>
                         </td>
@@ -962,17 +996,29 @@ export function InvoicesPage() {
                     {inv.phone && <span className="bg-gray-100 dark:bg-slate-700 px-2 py-0.5 rounded font-inter text-gray-500 dark:text-gray-400" dir="ltr">{inv.phone}</span>}
                   </div>
 
-                  <div className="flex items-center gap-1 pt-2 border-t border-gray-100 dark:border-slate-700">
+                  <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-gray-100 dark:border-slate-700" data-testid={`invoice-card-actions-${inv.id}`}>
                     <ActionBtn icon={Eye} label="عرض" onClick={() => handleView(String(inv.id))} color="blue" />
                     <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />
+                    <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />
                     <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />
                     <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />
                     {invoiceTemplate && (
-                      <ActionBtn icon={Download} label="تحميل PDF" onClick={() => downloadInvoicePDF(inv, invoiceTemplate)} color="red" />
+                      <ActionBtn icon={Download} label="تحميل PDF" onClick={() => void pdf.download(inv, invoiceTemplate)} color="red" busy={pdf.isBusy(inv.id)} testId="invoice-pdf" />
                     )}
                     {inv.phone && (
                       <ActionBtn icon={MessageSquare} label="واتساب" onClick={() => handleCollect(String(inv.id))} color="whatsapp" disabled={mutating} />
                     )}
+                    {inv.status !== 'returned' && (
+                      <ActionBtn icon={ClipboardCopy} label="نسخ رسالة مطالبة الواتس" onClick={() => void copyInvoicePaymentMessage(inv.id)} color="whatsapp" testId="invoice-copy-payment-message" />
+                    )}
+                    <ActionBtn
+                      icon={Truck}
+                      label={invoiceShipmentAwb(inv) ? 'نسخ رسالة البوليصة وتتبعها' : NO_SHIPMENT_AWB_MESSAGE}
+                      onClick={() => handleCopyShipmentMessage(inv)}
+                      color="blue"
+                      unavailable={!invoiceShipmentAwb(inv)}
+                      testId="invoice-copy-shipment-message"
+                    />
                     <div className="flex-1" />
                     <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating} />
                   </div>

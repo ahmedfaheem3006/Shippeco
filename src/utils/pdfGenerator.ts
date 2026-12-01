@@ -396,120 +396,336 @@ ${themeContent}
 }
 
 // ═══ Download PDF ═══
-export async function downloadInvoicePDF(inv: Invoice, tmpl: InvoiceTemplate) {
-  let fullInv = inv
-  if (inv && inv.id) {
-    try {
-      const { invoiceService } = await import('../services/invoiceService')
-      fullInv = await invoiceService.getInvoice(String(inv.id))
-    } catch (e) {
-      console.warn('[pdfGenerator] Failed to fetch full invoice for PDF download:', e)
-    }
-  }
+//
+// Why this is fast now (measured, see the report): html2canvas copies the
+// WHOLE document it renders from before drawing. The invoice used to be drawn
+// from inside the app page (the invoices table = ~7,000 DOM nodes), so every
+// click re-copied the entire app — 16 s on a fast PC, over a minute on a
+// typical laptop/phone. The invoice is now drawn inside its own small iframe
+// (same HTML, same stylesheets), at 2× instead of 3× (≈200 dpi on A4), and a
+// finished PDF is remembered by the exact content it was made from, so an
+// unchanged invoice downloads instantly the next time and a changed one is
+// always re-rendered (never a stale PDF).
 
-  await preloadInvoiceReceipt(fullInv)
-  const html = generateInvoiceHTML(fullInv, tmpl)
-  
-  // Try direct download using canvas -> jspdf
+const PDF_RENDER_SCALE = 2
+const PDF_JPEG_QUALITY = 0.92
+const PDF_CACHE_MAX = 12
+const PAGE_WIDTH_PX = 794 // 210 mm
+
+export type RenderedInvoicePdf = {
+  blob: Blob
+  fileName: string
+  /** true = the same invoice content was already rendered in this tab. */
+  fromCache: boolean
+  timings: Record<string, number>
+}
+
+/** content fingerprint → finished PDF (most recent last). */
+const pdfCache = new Map<string, Blob>()
+const pdfInflight = new Map<string, Promise<RenderedInvoicePdf>>()
+
+/** For tests. */
+export function clearInvoicePdfCache() {
+  pdfCache.clear()
+  pdfInflight.clear()
+}
+
+type CanvasRenderer = (html: string, scale: number) => Promise<HTMLCanvasElement | null>
+let canvasRenderer: CanvasRenderer = (html, scale) => renderHtmlToCanvas(html, scale)
+/** For tests (jsdom cannot draw): replaces the HTML → canvas step; null restores it. */
+export function setInvoicePdfRendererForTests(fn: CanvasRenderer | null) {
+  canvasRenderer = fn ?? ((html, scale) => renderHtmlToCanvas(html, scale))
+}
+
+/** 53-bit string hash (cyrb53) — keyed together with the id and length. */
+function contentHash(str: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+/** The cache key: the invoice id + a fingerprint of the exact HTML printed. */
+export function invoicePdfCacheKey(invoiceId: unknown, html: string): string {
+  return `${String(invoiceId ?? '')}:${html.length}:${contentHash(html)}`
+}
+
+export function invoicePdfFileName(inv: Pick<Invoice, 'invoice_number' | 'id'>): string {
+  return `invoice-${inv.invoice_number || inv.id}.pdf`
+}
+
+/** The current invoice + its receipts, fetched together (not one after the other). */
+async function loadInvoiceForPdf(inv: Invoice): Promise<Invoice> {
+  if (!inv || !inv.id) return inv
+  const { invoiceService } = await import('../services/invoiceService')
+  const [full, receipts] = await Promise.all([
+    invoiceService.getInvoice(String(inv.id), { fresh: true }).catch((e: unknown) => {
+      console.warn('[pdfGenerator] Failed to fetch full invoice for PDF:', e)
+      return inv
+    }),
+    invoiceService.getTransferReceipts(inv.id).catch((e: unknown) => {
+      console.warn('[pdfGenerator] Failed to fetch transfer receipts:', e)
+      return null
+    }),
+  ])
+  const out = { ...full } as Invoice
+  if (receipts && receipts.length > 0) {
+    ;(out as any).transferReceipts = receipts
+  } else {
+    await attachLegacyReceipt(out)
+  }
+  return out
+}
+
+function remember(key: string, blob: Blob) {
+  pdfCache.delete(key)
+  pdfCache.set(key, blob)
+  while (pdfCache.size > PDF_CACHE_MAX) pdfCache.delete(pdfCache.keys().next().value as string)
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))])
+}
+
+const INVOICE_FONTS_URL = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap'
+const INVOICE_FONT_WEIGHTS = [400, 600, 700, 800, 900]
+let mainFontsPromise: Promise<unknown> | null = null
+
+/**
+ * html2canvas draws the text on a canvas of THIS (the app's) document, so the
+ * invoice's Cairo weights must be loaded here too — the app itself loads no
+ * 800, and a missing weight is drawn with the wrong width (broken word
+ * spacing). Before, the invoice's own @import did this as a side effect.
+ */
+function ensureInvoiceFontsInPage(): Promise<unknown> {
+  if (!mainFontsPromise) {
+    if (!document.querySelector('link[data-invoice-pdf-fonts]')) {
+      const link = document.createElement('link')
+      link.rel = 'stylesheet'
+      link.href = INVOICE_FONTS_URL
+      link.setAttribute('data-invoice-pdf-fonts', '')
+      document.head.appendChild(link)
+    }
+    const fonts = (document as any).fonts as FontFaceSet | undefined
+    mainFontsPromise = withTimeout<unknown>(
+      new Promise((resolve) => {
+        const link = document.querySelector('link[data-invoice-pdf-fonts]') as HTMLLinkElement | null
+        const go = () => resolve(Promise.all(INVOICE_FONT_WEIGHTS.map((w) => fonts?.load(`${w} 16px Cairo`, 'فاتورة Invoice').catch(() => undefined))))
+        if (link?.sheet) go()
+        else if (link) { link.addEventListener('load', go, { once: true }); link.addEventListener('error', () => resolve(null), { once: true }) }
+        else go()
+      }),
+      8_000,
+      null,
+    )
+  }
+  return mainFontsPromise
+}
+
+/** Draws the invoice HTML in its own iframe (only the invoice + the app's stylesheets). */
+export async function renderHtmlToCanvas(html: string, scale: number): Promise<HTMLCanvasElement | null> {
+  await Promise.all([loadPdfExportLibs(), ensureInvoiceFontsInPage()])
+  const html2canvas = (window as any).html2canvas
+  if (!html2canvas) return null
+
+  const frame = document.createElement('iframe')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.tabIndex = -1
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_WIDTH_PX}px;height:1123px;border:0;pointer-events:none`
   try {
-    const canvas = await htmlToCanvas(html)
-    if (canvas) {
-      const jspdf = (window as any).jspdf?.jsPDF || (window as any).jsPDF
-        const pdf = new jspdf('p', 'mm', 'a4')
-        const imgData = canvas.toDataURL('image/jpeg', 1.0)
-        const pdfWidth = pdf.internal.pageSize.getWidth()
-        const pdfHeight = pdf.internal.pageSize.getHeight()
-        
-        const margin = 10
-        const printWidth = pdfWidth - (margin * 2)
-        const printHeight = pdfHeight - (margin * 2)
-        
-        const imgWidth = printWidth
-        const imgHeight = (canvas.height * imgWidth) / canvas.width
-        
-        let heightLeft = imgHeight
-        let position = margin
-
-        // First page
-        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
-        
-        // Draw white margin borders as a mask
-        pdf.setFillColor(255, 255, 255)
-        pdf.rect(0, 0, pdfWidth, margin, 'F')
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F')
-        pdf.rect(0, 0, margin, pdfHeight, 'F')
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F')
-        
-        heightLeft -= printHeight
-
-        // Additional pages
-        while (heightLeft > 0) {
-          position = margin - (imgHeight - heightLeft)
-          pdf.addPage()
-          pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
-          
-          // Draw margins mask on subsequent pages
-          pdf.setFillColor(255, 255, 255)
-          pdf.rect(0, 0, pdfWidth, margin, 'F')
-          pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F')
-          pdf.rect(0, 0, margin, pdfHeight, 'F')
-          pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F')
-          
-          heightLeft -= printHeight
-        }
-
-        const fileName = `invoice-${fullInv.invoice_number || fullInv.id}.pdf`
-        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream
-
-        if (isIOS) {
-          try {
-            const blob = pdf.output('blob')
-            const file = new File([blob], fileName, { type: 'application/pdf' })
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
-              await navigator.share({
-                files: [file],
-                title: fileName,
-              })
-              return
-            }
-          } catch (e) {
-            console.warn('[iOS Share] Native share failed, using pdf.save fallback:', e)
-          }
-        }
-
-        pdf.save(fileName)
-        return // Success!
-    }
+    await withTimeout(new Promise<void>((resolve) => {
+      frame.onload = () => resolve()
+      frame.srcdoc = html
+      document.body.appendChild(frame)
+    }), 15_000, undefined)
+    const doc = frame.contentDocument
+    if (!doc?.body) return null
+    // The same cascade the invoice had inside the app page: the app's
+    // stylesheets first, the invoice's own <style> after them.
+    const head = doc.head
+    const first = head.firstChild
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach((node) => {
+      head.insertBefore(doc.importNode(node, true), first)
+    })
+    const images = Array.from(doc.images)
+    // Lay the page out first (so every weight it uses is requested), then load
+    // each Cairo weight explicitly: text measured with one font and drawn with
+    // another comes out with broken word spacing.
+    void doc.body.offsetHeight
+    const fonts = (doc as any).fonts as FontFaceSet | undefined
+    await withTimeout<unknown>(Promise.all([
+      ...(fonts ? [400, 600, 700, 800, 900].map((w) => fonts.load(`${w} 16px Cairo`, 'فاتورة Invoice').catch(() => undefined)) : []),
+      ...images.map((img) => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))),
+    ]), 8_000, null)
+    await withTimeout<unknown>(fonts?.ready ?? Promise.resolve(), 4_000, null)
+    void doc.body.offsetHeight
+    const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight)
+    frame.style.height = `${height}px`
+    return await html2canvas(doc.body, {
+      scale,
+      useCORS: true,
+      logging: false,
+      backgroundColor: '#ffffff',
+      windowWidth: PAGE_WIDTH_PX,
+      windowHeight: height,
+    })
   } catch (err) {
-    console.warn('[PDF Download] Direct canvas download failed, falling back to print window:', err)
+    console.warn('[pdfGenerator] render failed:', err)
+    return null
+  } finally {
+    frame.remove()
+  }
+}
+
+/** A4 portrait, 10 mm margins; a tall invoice continues on the next pages. */
+function canvasToPdfBlob(canvas: HTMLCanvasElement, quality: number): Blob {
+  const JsPDF = (window as any).jspdf?.jsPDF || (window as any).jsPDF
+  const pdf = new JsPDF('p', 'mm', 'a4')
+  const imgData = canvas.toDataURL('image/jpeg', quality)
+  const pdfWidth = pdf.internal.pageSize.getWidth()
+  const pdfHeight = pdf.internal.pageSize.getHeight()
+  const margin = 10
+  const printWidth = pdfWidth - margin * 2
+  const printHeight = pdfHeight - margin * 2
+  const imgWidth = printWidth
+  const imgHeight = (canvas.height * imgWidth) / canvas.width
+  let heightLeft = imgHeight
+  let position = margin
+  const maskMargins = () => {
+    pdf.setFillColor(255, 255, 255)
+    pdf.rect(0, 0, pdfWidth, margin, 'F')
+    pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F')
+    pdf.rect(0, 0, margin, pdfHeight, 'F')
+    pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F')
+  }
+  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
+  maskMargins()
+  heightLeft -= printHeight
+  while (heightLeft > 0) {
+    position = margin - (imgHeight - heightLeft)
+    pdf.addPage()
+    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
+    maskMargins()
+    heightLeft -= printHeight
+  }
+  return pdf.output('blob')
+}
+
+async function renderLoadedInvoicePdf(fullInv: Invoice, tmpl: InvoiceTemplate, timings: Record<string, number>): Promise<RenderedInvoicePdf> {
+  const fileName = invoicePdfFileName(fullInv)
+  const html = generateInvoiceHTML(fullInv, tmpl)
+  const key = invoicePdfCacheKey(fullInv.id, html)
+  const hit = pdfCache.get(key)
+  if (hit) {
+    remember(key, hit)
+    return { blob: hit, fileName, fromCache: true, timings }
+  }
+  let t = performance.now()
+  const canvas = await canvasRenderer(html, PDF_RENDER_SCALE)
+  timings.render = Math.round(performance.now() - t)
+  if (!canvas) throw new Error('PDF render failed')
+  t = performance.now()
+  const blob = canvasToPdfBlob(canvas, PDF_JPEG_QUALITY)
+  timings.encode = Math.round(performance.now() - t)
+  remember(key, blob)
+  return { blob, fileName, fromCache: false, timings }
+}
+
+/**
+ * The invoice as a PDF Blob, from the CURRENT invoice data. Two clicks on the
+ * same invoice while it renders share one render.
+ */
+export function renderInvoicePdf(inv: Invoice, tmpl: InvoiceTemplate): Promise<RenderedInvoicePdf> {
+  const flightKey = String(inv?.id ?? '')
+  const running = flightKey ? pdfInflight.get(flightKey) : undefined
+  if (running) return running
+  const job = (async () => {
+    const timings: Record<string, number> = {}
+    const t0 = performance.now()
+    loadPdfExportLibs().catch(() => undefined) // in parallel with the data
+    let t = performance.now()
+    const fullInv = await loadInvoiceForPdf(inv)
+    timings.data = Math.round(performance.now() - t)
+    const out = await renderLoadedInvoicePdf(fullInv, tmpl, timings)
+    timings.total = Math.round(performance.now() - t0)
+    if (import.meta.env.DEV) console.debug('[pdf] timings (ms)', { invoice: fullInv.invoice_number || fullInv.id, cache: out.fromCache, ...timings })
+    return out
+  })()
+  if (flightKey) {
+    pdfInflight.set(flightKey, job)
+    job.finally(() => pdfInflight.delete(flightKey)).catch(() => undefined)
+  }
+  return job
+}
+
+function saveBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Loads the PDF libraries ahead of the first click (idle time). */
+export function prefetchInvoicePdfLibs() {
+  if (typeof window === 'undefined') return
+  const run = () => { loadPdfExportLibs().catch(() => undefined) }
+  const idle = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined
+  if (idle) idle(run, { timeout: 4000 })
+  else setTimeout(run, 1500)
+}
+
+export async function downloadInvoicePDF(inv: Invoice, tmpl: InvoiceTemplate): Promise<RenderedInvoicePdf | null> {
+  try {
+    const out = await renderInvoicePdf(inv, tmpl)
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream
+    if (isIOS) {
+      try {
+        const file = new File([out.blob], out.fileName, { type: 'application/pdf' })
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: out.fileName })
+          return out
+        }
+      } catch (e) {
+        console.warn('[iOS Share] Native share failed, using download fallback:', e)
+      }
+    }
+    saveBlob(out.blob, out.fileName)
+    return out
+  } catch (err) {
+    console.warn('[PDF Download] Direct download failed, falling back to print window:', err)
   }
 
-  // Fallback: Original print window method (reliable)
+  // Fallback: the print window (reliable everywhere)
+  const fullInv = await loadInvoiceForPdf(inv)
+  const html = generateInvoiceHTML(fullInv, tmpl)
   const printWindow = window.open('', '_blank', 'width=800,height=1100')
   if (!printWindow) {
     alert('يرجى السماح بالنوافذ المنبثقة لتحميل الـ PDF')
-    return
+    return null
   }
   printWindow.document.write(html)
   printWindow.document.close()
   printWindow.onload = () => {
     setTimeout(() => printWindow.print(), 600)
   }
+  return null
 }
 
 // ═══ Share PDF via WhatsApp ═══
 export async function shareInvoiceWhatsApp(inv: Invoice, tmpl: InvoiceTemplate) {
-  let fullInv = inv
-  if (inv && inv.id) {
-    try {
-      const { invoiceService } = await import('../services/invoiceService')
-      fullInv = await invoiceService.getInvoice(String(inv.id))
-    } catch (e) {
-      console.warn('[pdfGenerator] Failed to fetch full invoice for WhatsApp share:', e)
-    }
-  }
-
-  await preloadInvoiceReceipt(fullInv)
+  const fullInv = await loadInvoiceForPdf(inv)
   const { total } = computeInvoiceTotal(fullInv)
   
   let paid = parseFloat(String(fullInv.paid_amount || fullInv.partialPaid || 0)) || 0
@@ -548,14 +764,10 @@ export async function shareInvoiceWhatsApp(inv: Invoice, tmpl: InvoiceTemplate) 
   // ═══ Try Web Share API with file (works on mobile + WhatsApp) ═══
   if (navigator.share && navigator.canShare) {
     try {
-      const html = generateInvoiceHTML(fullInv, tmpl)
-
-      // Create a printable page in a hidden iframe and convert to PDF
-      const canvas = await htmlToCanvas(html)
-      if (canvas) {
-        const pdfBlob = await canvasToPDFBlob(canvas, fullInv, tmpl)
-
-        const file = new File([pdfBlob], fileName, { type: 'application/pdf' })
+      // Same isolated, cached render as «تحميل PDF».
+      const rendered = await renderLoadedInvoicePdf(fullInv, tmpl, {}).catch(() => null)
+      if (rendered) {
+        const file = new File([rendered.blob], fileName, { type: 'application/pdf' })
 
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
@@ -612,94 +824,6 @@ export async function shareInvoiceWhatsApp(inv: Invoice, tmpl: InvoiceTemplate) 
   URL.revokeObjectURL(htmlUrl)
 }
 
-// ═══ Helper: HTML to Canvas (for mobile PDF sharing) ═══
-async function htmlToCanvas(html: string): Promise<HTMLCanvasElement | null> {
-  try {
-    await loadPdfExportLibs()
-    const html2canvas = (window as any).html2canvas
-    if (!html2canvas) return null
-
-    const container = document.createElement('div')
-    container.style.position = 'fixed'
-    container.style.left = '-9999px'
-    container.style.top = '0'
-    container.style.width = '794px'
-    container.innerHTML = html
-    document.body.appendChild(container)
-
-    const canvas = await html2canvas(container, {
-      scale: 3,
-      useCORS: true,
-      logging: false,
-    })
-
-    document.body.removeChild(container)
-    return canvas
-  } catch {
-    return null
-  }
-}
-
-async function canvasToPDFBlob(canvas: HTMLCanvasElement, _inv: Invoice, _tmpl: InvoiceTemplate): Promise<Blob> {
-  try {
-    const jsPDF = (window as any).jspdf?.jsPDF || (window as any).jsPDF
-    if (jsPDF) {
-      const pdf = new jsPDF('p', 'mm', 'a4')
-      const imgData = canvas.toDataURL('image/jpeg', 0.95)
-      const pdfWidth = pdf.internal.pageSize.getWidth()
-      const pdfHeight = pdf.internal.pageSize.getHeight()
-      
-      const margin = 10
-      const printWidth = pdfWidth - (margin * 2)
-      const printHeight = pdfHeight - (margin * 2)
-      
-      const imgWidth = printWidth
-      const imgHeight = (canvas.height * imgWidth) / canvas.width
-      
-      let heightLeft = imgHeight
-      let position = margin
-
-      // First page
-      pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
-      
-      // Draw white margin borders as a mask
-      pdf.setFillColor(255, 255, 255)
-      pdf.rect(0, 0, pdfWidth, margin, 'F')
-      pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F')
-      pdf.rect(0, 0, margin, pdfHeight, 'F')
-      pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F')
-      
-      heightLeft -= printHeight
-
-      // Additional pages
-      while (heightLeft > 0) {
-        position = margin - (imgHeight - heightLeft)
-        pdf.addPage()
-        pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST')
-        
-        // Draw margins mask
-        pdf.setFillColor(255, 255, 255)
-        pdf.rect(0, 0, pdfWidth, margin, 'F')
-        pdf.rect(0, pdfHeight - margin, pdfWidth, margin, 'F')
-        pdf.rect(0, 0, margin, pdfHeight, 'F')
-        pdf.rect(pdfWidth - margin, 0, margin, pdfHeight, 'F')
-        
-        heightLeft -= printHeight
-      }
-
-      return pdf.output('blob')
-    }
-  } catch {}
-
-  // Fallback: return the image as blob
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      (blob) => resolve(blob || new Blob([], { type: 'application/pdf' })),
-      'image/png'
-    )
-  })
-}
-
 // ═══ Helper: Preload Receipt Image as Base64 ═══
 async function fetchImageAsBase64(url: string): Promise<string> {
   try {
@@ -732,10 +856,13 @@ export async function preloadInvoiceReceipt(inv: Invoice) {
       console.warn('[pdfGenerator] Failed to fetch transfer receipts:', e)
     }
   }
+  await attachLegacyReceipt(inv)
+}
 
-  // Legacy fallback — only reached for an invoice with no rows in the new
-  // table (e.g. one that predates migration 018 and wasn't backfilled for
-  // some reason), so a receipt from before this change still exports.
+// Legacy fallback — only reached for an invoice with no rows in the new
+// table (e.g. one that predates migration 018 and wasn't backfilled for
+// some reason), so a receipt from before this change still exports.
+async function attachLegacyReceipt(inv: Invoice) {
   const receiptUrl = (inv as any).transfer_receipt_url || (inv as any).transferReceiptUrl
   if (receiptUrl && !receiptUrl.startsWith('data:')) {
     const fullUrl = receiptUrl.startsWith('http') ? receiptUrl : `${env.apiUrl}${receiptUrl}`

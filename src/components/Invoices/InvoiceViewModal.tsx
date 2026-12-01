@@ -18,8 +18,12 @@ import { api } from '../../utils/apiClient'
 import { useAuthStore } from '../../hooks/useAuthStore'
 import { InvoiceEmailStatus } from './InvoiceEmailStatus'
 import { useSettingsStore } from '../../hooks/useSettingsStore'
-import { downloadInvoicePDF, shareInvoiceWhatsApp } from '../../utils/pdfGenerator'
-import { Download, MessageCircle } from 'lucide-react'
+import { shareInvoiceWhatsApp } from '../../utils/pdfGenerator'
+import { Download, MessageCircle, ClipboardCopy } from 'lucide-react'
+import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload'
+import { copyInvoicePaymentMessage, copyShipmentTrackingMessage } from '../../utils/invoiceMessageActions'
+import { NO_SHIPMENT_AWB_MESSAGE, invoiceShipmentAwb } from '../../utils/invoiceMessages'
+import { toast } from 'react-hot-toast'
 
 type Props = {
   open: boolean
@@ -96,6 +100,8 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
   const user = useAuthStore(s => s.user)
   const isAdmin = user?.role === 'admin'
   const invoiceTemplate = useSettingsStore(s => s.invoiceTemplate)
+  const pdf = useInvoicePdfDownload()
+  const [copyingMessage, setCopyingMessage] = useState<'payment' | 'shipment' | null>(null)
 
   // الفاتورة النهائية المعروضة
   const displayInv = fullInvoice ?? invoice
@@ -244,6 +250,22 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
     } finally {
       setCreatingLink(false)
       setTimeout(() => setLocalToast(null), 4000)
+    }
+  }
+
+  // «نسخ رسالة مطالبة الواتس» / «نسخ رسالة البوليصة وتتبعها» — the same shared
+  // builders as the invoices table; nothing is sent, opened or created.
+  const copyMessage = async (kind: 'payment' | 'shipment') => {
+    if (!displayInv || copyingMessage) return
+    if (kind === 'shipment' && !invoiceShipmentAwb(displayInv)) {
+      toast.error(NO_SHIPMENT_AWB_MESSAGE, { id: `copy-awb-${displayInv.id}` })
+      return
+    }
+    setCopyingMessage(kind)
+    try {
+      await (kind === 'payment' ? copyInvoicePaymentMessage(displayInv.id) : copyShipmentTrackingMessage(displayInv.id))
+    } finally {
+      setCopyingMessage(null)
     }
   }
 
@@ -661,6 +683,33 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
               نسخ الرابط
             </button>
           </div>
+
+          <div className="flex flex-wrap gap-2 mt-2" data-testid="invoice-view-copy-messages">
+            {displayInv.status !== 'returned' && (
+              <button
+                type="button"
+                onClick={() => void copyMessage('payment')}
+                disabled={copyingMessage !== null}
+                data-testid="invoice-view-copy-payment-message"
+                className="flex-1 min-w-[150px] inline-flex justify-center items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all border border-[#25d366]/40 text-[#128c4a] dark:text-[#25d366] bg-[#25d366]/5 hover:bg-[#25d366]/10 disabled:opacity-50"
+              >
+                {copyingMessage === 'payment' ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCopy size={16} />}
+                نسخ رسالة مطالبة الواتس
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void copyMessage('shipment')}
+              disabled={copyingMessage !== null}
+              aria-disabled={!invoiceShipmentAwb(displayInv) || undefined}
+              title={invoiceShipmentAwb(displayInv) ? 'نسخ رسالة البوليصة وتتبعها' : NO_SHIPMENT_AWB_MESSAGE}
+              data-testid="invoice-view-copy-shipment-message"
+              className={`flex-1 min-w-[150px] inline-flex justify-center items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all border border-blue-200 dark:border-blue-800/50 text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-900/10 hover:bg-blue-50 disabled:opacity-50 ${invoiceShipmentAwb(displayInv) ? '' : 'opacity-50 cursor-not-allowed'}`}
+            >
+              {copyingMessage === 'shipment' ? <Loader2 size={16} className="animate-spin" /> : <Truck size={16} />}
+              نسخ رسالة البوليصة وتتبعها
+            </button>
+          </div>
           
 
         </div>
@@ -719,11 +768,14 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => downloadInvoicePDF(displayInv, invoiceTemplate)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-xs transition-all active:scale-95"
+                onClick={() => void pdf.download(displayInv, invoiceTemplate)}
+                disabled={pdf.isBusy(displayInv.id)}
+                aria-busy={pdf.isBusy(displayInv.id) || undefined}
+                data-testid="invoice-view-pdf"
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-xs transition-all active:scale-95 disabled:opacity-60"
                 title="تحميل PDF"
               >
-                <Download size={16} />
+                {pdf.isBusy(displayInv.id) ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
                 <span className="hidden sm:inline">PDF</span>
               </button>
               

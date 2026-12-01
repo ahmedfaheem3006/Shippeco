@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { DAILY_VALUE_LABEL, DAILY_VALUE_MAX, DAILY_WEIGHT_LABEL, DAILY_WEIGHT_MAX, dailyDecimalError } from '../../utils/dailyReport'
 import type { InvoiceStatus, InvoiceReceipt } from '../../utils/models'
 import type { InvoiceDraftInput, WizardMode, WizardStep } from '../../utils/invoiceWizard'
-import { computeBackStep, createNewInvoiceDraftInput } from '../../utils/invoiceWizard'
+import { DEFAULT_INVOICE_NOTES, computeBackStep, createNewInvoiceDraftInput } from '../../utils/invoiceWizard'
 import { COUNTRIES } from '../../legacy/dhlData'
 import { computeLegacyPrice, getZoneInfoLegacy, type LegacyService } from '../../utils/dhlLegacyPricing'
 import {
@@ -92,7 +92,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
     if (prefill?.details) next.details = prefill.details
     if (prefill?.dhlCost) next.dhlCost = prefill.dhlCost
     if (prefill?.weight) next.weight = prefill.weight
-    if (prefill?.price || prefill?.details) next.details = next.details || 'إدخال يدوي'
+    if (prefill?.price || prefill?.details) next.details = next.details || DEFAULT_INVOICE_NOTES
     return next
   })
   const [calcKind, setCalcKind] = useState<CalcKind>('import')
@@ -252,7 +252,8 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                   className="flex flex-col items-center justify-center gap-3 p-6 rounded-2xl border-2 border-gray-200 dark:border-slate-700 hover:border-gold hover:bg-gold/5 transition-all text-center group"
                   onClick={() => {
                     setMode('direct')
-                    setDraft((prev) => ({ ...prev, details: prev.details || 'إدخال يدوي' }))
+                    // an existing invoice's notes stay exactly as they are (even empty)
+                    setDraft((prev) => ({ ...prev, details: initialDraft ? prev.details : prev.details || DEFAULT_INVOICE_NOTES }))
                     setStep(2)
                   }}
                 >

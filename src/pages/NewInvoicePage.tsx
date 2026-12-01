@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppLayout } from '../components/AppLayout/useAppLayout'
 import type { InvoiceStatus } from '../utils/models'
-import type { InvoiceDraftInput, WizardMode, WizardStep } from '../utils/invoiceWizard'
-import { createNewInvoiceDraftInput, toInvoiceFromDraft } from '../utils/invoiceWizard'
+import type { InvoiceCopyTemplate, InvoiceDraftInput, WizardMode, WizardStep } from '../utils/invoiceWizard'
+import { DEFAULT_INVOICE_NOTES, createNewInvoiceDraftInput, draftFromCopyTemplate, toInvoiceFromDraft } from '../utils/invoiceWizard'
 import { COUNTRIES } from '../legacy/dhlData'
 import { computeLegacyPrice, getZoneInfoLegacy, type LegacyService } from '../utils/dhlLegacyPricing'
 import { invoiceService } from '../services/invoiceService'
@@ -17,7 +17,7 @@ import {
   Box, Truck, AlertCircle, CheckCircle2,
   ArrowRight, FileText, User, CreditCard,
   Package, Hash, Calendar, ClipboardList,
-  Banknote, Weight, Ruler, UserPlus
+  Banknote, Weight, Ruler, UserPlus, CopyPlus, X, Loader2
 } from 'lucide-react'
 import { SearchableClientInput } from '../components/shared/SearchableClientInput'
 import { SearchableSelect } from '../components/shared/SearchableSelect'
@@ -60,7 +60,21 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10)
 }
 
+/** A brand-new invoice: the default notes template, nothing else filled. */
+function blankDraft(): InvoiceDraftInput {
+  return { ...createNewInvoiceDraftInput(todayIso()), details: DEFAULT_INVOICE_NOTES }
+}
+
+export const COPY_LOAD_FAILED = 'تعذر تحميل بيانات الفاتورة المراد نسخها'
+
+/** «نسخ الفاتورة» opens /new-invoice?copyFrom=<id>; another copy source (or none) is a fresh form. */
 export function NewInvoicePage() {
+  const [searchParams] = useSearchParams()
+  const copyFrom = searchParams.get('copyFrom')
+  return <NewInvoiceForm key={copyFrom ?? 'new'} copyFrom={copyFrom} />
+}
+
+function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
   useAppLayout()
   const navigate = useNavigate()
   // ─── Invoice ID from backend ───
@@ -90,7 +104,7 @@ export function NewInvoicePage() {
   // ─── State ───
   const [mode, setMode] = useState<WizardMode>('calc')
   const [step, setStep] = useState<WizardStep>(0)
-  const [draft, setDraft] = useState<InvoiceDraftInput>(() => createNewInvoiceDraftInput(todayIso()))
+  const [draft, setDraft] = useState<InvoiceDraftInput>(blankDraft)
   const [saving, setSaving] = useState(false)
   const [calcKind, setCalcKind] = useState<CalcKind>('import')
   const [routeFromUser, setRouteFromUser] = useState(DEFAULT_FOREIGN)
@@ -154,6 +168,29 @@ export function NewInvoicePage() {
     ],
     [],
   )
+
+  // ─── «نسخ الفاتورة»: /new-invoice?copyFrom=<invoiceId> ───
+  // The Backend returns only the reusable data (never the id, number, AWB,
+  // payments or links); the result is an ordinary NEW invoice form.
+  const [copyState, setCopyState] = useState<'idle' | 'loading' | 'ready' | 'error'>(copyFrom ? 'loading' : 'idle')
+  const [copySource, setCopySource] = useState<InvoiceCopyTemplate['source'] | null>(null)
+  useEffect(() => {
+    if (!copyFrom) return
+    let cancelled = false
+    invoiceService.getDuplicateTemplate(copyFrom).then((t) => {
+      if (cancelled) return
+      setDraft(draftFromCopyTemplate(t, todayIso(), addressCountryOptions.map((c) => c.value)))
+      setCopySource(t.source)
+      setMode('direct')
+      setStep(2)
+      setCopyState('ready')
+    }).catch(() => {
+      if (cancelled) return
+      setCopyState('error')
+      toast.error(COPY_LOAD_FAILED, { id: 'copy-invoice-load' })
+    })
+    return () => { cancelled = true }
+  }, [copyFrom, addressCountryOptions])
 
   const legacyService = useMemo(() => calcKindToLegacyService(calcKind), [calcKind])
   const routeFromValue = routeFromUser
@@ -310,6 +347,31 @@ export function NewInvoicePage() {
     }
   }, [draft, saving, navigate])
 
+  if (copyState === 'loading' || copyState === 'error') {
+    return (
+      <div className={styles.page}>
+        <div className={styles.header}>
+          <div className={styles.headerInfo}>
+            <div className={styles.headerTitle}>نسخ الفاتورة</div>
+            <div className={styles.headerSubtitle}>فاتورة جديدة ببيانات فاتورة سابقة</div>
+          </div>
+        </div>
+        <div className={styles.section} data-testid="copy-invoice-state">
+          {copyState === 'loading' ? (
+            <div className={styles.copyNotice} role="status"><Loader2 size={16} className="animate-spin" /> جاري تحميل بيانات الفاتورة…</div>
+          ) : (
+            <div className={`${styles.copyNotice} ${styles.copyNoticeError}`} role="alert" data-testid="copy-invoice-error">
+              <AlertCircle size={16} /> {COPY_LOAD_FAILED}
+              <button type="button" className={styles.addCustomerBtn} onClick={() => navigate('/new-invoice', { replace: true })}>
+                إنشاء فاتورة جديدة فارغة
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   // ─── Step 0: Mode Selection ───
   if (step === 0) {
     return (
@@ -344,7 +406,7 @@ export function NewInvoicePage() {
                 استخدم حاسبة DHL الذكية لحساب سعر الشحن تلقائياً بناءً على الوزن والوجهة والأبعاد ثم استيراد البيانات مباشرة
               </div>
             </button>
-            <button type="button" className={styles.modeCard} onClick={() => { setMode('direct'); setDraft((p) => ({ ...p, details: p.details || 'إدخال يدوي' })); setStep(2) }}>
+            <button type="button" className={styles.modeCard} onClick={() => { setMode('direct'); setDraft((p) => ({ ...p, details: p.details || DEFAULT_INVOICE_NOTES })); setStep(2) }}>
               <div className={styles.modeCardIcon} style={{ background: 'linear-gradient(135deg, #fefce8, #fef9c3)', color: '#d97706' }}>
                 <Edit3 size={36} />
               </div>
@@ -710,6 +772,17 @@ export function NewInvoicePage() {
         </div>
       )}
 
+      {copySource && (
+        <div className={styles.copyNotice} role="status" data-testid="copy-invoice-banner">
+          <CopyPlus size={16} />
+          <span>
+            نسخة من الفاتورة <strong dir="ltr">#{copySource.invoice_number || copySource.id}</strong> — راجع البيانات ثم اضغط «إصدار الفاتورة النهائية».
+            {' '}تُنشأ فاتورة <strong>جديدة</strong> برقم جديد وبحالة «لم يتم الدفع بعد»؛ لا تُنسخ بوليصة الشحن ولا المدفوعات ولا روابط الدفع.
+            {copySource.from_dhl_shipment && ' لن تُنشأ شحنة DHL — لشحنة جديدة استخدم «إنشاء شحنة».'}
+          </span>
+        </div>
+      )}
+
       {/* ─── Price Summary (if available from calc) ─── */}
       {draft.price && (
         <div className={styles.section}>
@@ -959,6 +1032,34 @@ export function NewInvoicePage() {
           </div>
         </div>
       </div>
+
+      {draft.items && draft.items.length > 0 && (
+        <div className={styles.section} data-testid="copied-items">
+          <div className={styles.sectionHeader}>
+            <div className={styles.sectionIcon} style={{ background: '#eef2ff', color: '#4f46e5' }}>
+              <ClipboardList size={18} />
+            </div>
+            <div className={styles.sectionTitle}>بنود الفاتورة ({draft.items.length})</div>
+          </div>
+          <div className={`${styles.sectionBody} ${styles.sectionBodySingle}`}>
+            {draft.items.map((it, idx) => (
+              <div key={`${it.type}-${idx}`} className={styles.copiedItem} data-testid="copied-item">
+                <span className={styles.copiedItemText}>{it.type}{it.details ? ` — ${it.details}` : ''}</span>
+                <span className={styles.copiedItemPrice} dir="ltr">{Number(it.price || 0).toFixed(2)} ر.س</span>
+                <button
+                  type="button"
+                  className={styles.copiedItemRemove}
+                  aria-label={`حذف البند ${it.type}`}
+                  title="حذف البند"
+                  onClick={() => setDraft((p) => ({ ...p, items: (p.items ?? []).filter((_, i) => i !== idx) }))}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ─── Notes (Full Width) ─── */}
       <div className={styles.section}>
