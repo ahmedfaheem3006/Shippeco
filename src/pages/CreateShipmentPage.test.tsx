@@ -1298,7 +1298,8 @@ describe('«إنشاء شحنة» wizard', () => {
     await new Promise((r) => setTimeout(r, 400))
     expect(lookup.postalCode).toHaveBeenCalledTimes(1)
     fireEvent.blur(zip)
-    expect(t.getByTestId('postal-format').textContent).toMatch(/48126-1234/)
+    // a US ZIP in the wrong format is the Backend's own rule: shown live on the field (it clears once fixed)
+    expect(screen.getByText(/الرمز البريدي الأمريكي: 5 أرقام أو ZIP\+4/)).toBeTruthy()
   })
 
   it('Postal code outside the US: no lookup is pretended (typed by hand, never sent); a format note never blocks', async () => {
@@ -2060,5 +2061,176 @@ describe('«إنشاء شحنة» — «إضافة عميل جديد» (quick ad
       expect(screen.queryByTestId('shipment-add-customer')).toBeNull()
       cleanup()
     }
+  })
+})
+
+describe('«إنشاء شحنة» — Address 2 / Postal Code optional; live field validation', () => {
+  const toPanel = () => document.querySelector('[data-party="receiver"]') as HTMLElement
+  const fromPanel = () => document.querySelector('[data-party="shipper"]') as HTMLElement
+  const input = (panel: HTMLElement, l: RegExp) => within(panel).getByLabelText(l) as HTMLInputElement
+  const fieldOf = (el: HTMLElement) => el.closest('[class*="space-y-1"]') as HTMLElement
+  const state = (el: HTMLElement) => fieldOf(el).getAttribute('data-field-state')
+  const labelText = (panel: HTMLElement, startsWith: string) =>
+    Array.from(panel.querySelectorAll('label')).map((l) => l.textContent ?? '').find((x) => x.startsWith(startsWith)) ?? ''
+  const footer = () => screen.getByText(/ناقص:|كل التغييرات محفوظة|تغييرات غير محفوظة/).textContent ?? ''
+
+  it('Address 2 and Postal Code: no asterisk, no error, no blocked Next — sender AND receiver, Saudi; nothing sent for them (never "", never a fake code)', async () => {
+    svc.updateDraft.mockImplementation(async (_id: number, body: unknown) => shipment({ ...(body as object) }))
+    renderAt('/create-shipment?draft=5')
+    await screen.findByText('عميل الاختبار')
+    for (const panel of [fromPanel(), toPanel()]) {
+      expect(labelText(panel, 'عنوان 2')).not.toContain('*')
+      expect(labelText(panel, 'الرمز البريدي')).not.toContain('*')
+      fireEvent.change(input(panel, /^عنوان 2/), { target: { value: '' } })
+      fireEvent.change(input(panel, /^الرمز البريدي/), { target: { value: '' } })
+    }
+    expect(screen.queryByText(/عنوان 2 مطلوب|الرمز البريدي مطلوب|Postal code is required|Address 2 is required/)).toBeNull()
+    expect(footer()).not.toMatch(/عنوان 2|الرمز البريدي/)
+    next()
+    expect(await screen.findByText('ماذا تقوم بشحنه؟')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /حفظ المسودة/ }))
+    await waitFor(() => expect(svc.updateDraft).toHaveBeenCalled())
+    const sent = svc.updateDraft.mock.calls[0][1]
+    for (const side of ['shipper', 'receiver']) {
+      expect(sent[side].address_line2 ?? null).toBeNull()
+      expect(sent[side].postal_code ?? null).toBeNull()
+    }
+    expect(JSON.stringify(sent)).not.toMatch(/00000/)
+  })
+
+  it('an invalid value shows its error; fixing it clears the error, the red state and the «ناقص» summary AT ONCE and shows the green check — no Next, save or «Validate again»', async () => {
+    renderAt('/create-shipment?draft=5')
+    await screen.findByText('عميل الاختبار')
+    const calls = () => svc.updateDraft.mock.calls.length + svc.validate.mock.calls.length + svc.createDraft.mock.calls.length
+
+    // US state: «O» is not a state code → error; «OR» → valid
+    pickCountry(1, 'US')
+    const state1 = input(toPanel(), /^الولاية/)
+    fireEvent.change(state1, { target: { value: 'O' } })
+    expect(within(toPanel()).getByText(/الولايات المتحدة: أدخل رمز الولاية من حرفين/)).toBeTruthy()
+    expect(state(state1)).toBe('invalid')
+    expect(state1.getAttribute('aria-invalid')).toBe('true')
+    expect(footer()).toContain('المستلم: الولاية / المنطقة')
+    fireEvent.change(state1, { target: { value: 'OR' } })
+    expect(within(toPanel()).queryByText(/الولايات المتحدة: أدخل رمز الولاية/)).toBeNull()
+    expect(state(state1)).toBe('valid')
+    expect(state1.getAttribute('aria-invalid')).toBe('false')
+    expect(within(fieldOf(state1)).getByTestId('field-valid')).toBeTruthy()
+    expect(footer()).not.toContain('الولاية')
+    // a full state name is accepted too (sent as its code)
+    fireEvent.change(state1, { target: { value: 'Oregon' } })
+    expect(state(state1)).toBe('valid')
+
+    // City (required): cleared → error; typed → valid
+    const city = input(toPanel(), /^المدينة/)
+    fireEvent.change(city, { target: { value: '' } })
+    expect(within(fieldOf(city)).getByText('المدينة مطلوبة.')).toBeTruthy()
+    fireEvent.change(city, { target: { value: 'Portland' } })
+    expect(state(city)).toBe('valid')
+
+    // Phone (required)
+    const phone = within(toPanel()).getAllByLabelText(/^الهاتف/)[0] as HTMLInputElement
+    fireEvent.change(phone, { target: { value: '' } })
+    expect(within(fieldOf(phone)).getByText('رقم الهاتف مطلوب.')).toBeTruthy()
+    fireEvent.change(phone, { target: { value: '503 555 0100' } })
+    expect(state(phone)).toBe('valid')
+
+    // Saudi sender: Address 1 format, short address, postal code when present
+    const a1 = input(fromPanel(), /^العنوان 1/)
+    fireEvent.change(a1, { target: { value: 'Prince Sultan Road' } })
+    expect(within(fieldOf(a1)).getByText(/رقم المبنى \(4 أرقام\) ثم اسم الشارع/)).toBeTruthy()
+    fireEvent.change(a1, { target: { value: '3456, Prince Sultan Road' } })
+    expect(state(a1)).toBe('valid')
+    const short = input(fromPanel(), /^العنوان المختصر/)
+    fireEvent.change(short, { target: { value: 'ROLA' } })
+    expect(within(fieldOf(short)).getByText(/العنوان المختصر: 4 أحرف \+ 4 أرقام/)).toBeTruthy()
+    fireEvent.change(short, { target: { value: 'ROLA3456' } })
+    expect(state(short)).toBe('valid')
+    const postal = input(fromPanel(), /^الرمز البريدي/)
+    fireEvent.change(postal, { target: { value: '319' } })
+    expect(within(fieldOf(postal)).getByText(/الرمز البريدي السعودي: 5 أرقام/)).toBeTruthy()
+    fireEvent.change(postal, { target: { value: '31952' } })
+    expect(state(postal)).toBe('valid')
+
+    // Country (required)
+    pickCountry(0, 'AE')
+    expect(state(within(fromPanel()).getAllByLabelText(/^البلد\/الإقليم/)[0])).toBe('valid')
+
+    // an untouched field never gets a check
+    expect(state(input(toPanel(), /^الشركة/))).toBeNull()
+    expect(calls()).toBe(0)
+  })
+
+  it('a Backend / DHL error on a field disappears as soon as THAT field is corrected (the others stay until they are)', async () => {
+    renderAt('/create-shipment?draft=5')
+    await screen.findByText('عميل الاختبار')
+    svc.updateDraft.mockRejectedValue(new ApiError('Validation failed', 400, 'VALIDATION_ERROR', [
+      { field: 'receiver.postal_code', message: '1001 : The destination postal code is required for this country' },
+      { field: 'receiver.contact', message: 'Contact rejected by DHL' },
+    ]))
+    fireEvent.change(input(toPanel(), /^الشركة/), { target: { value: 'Omar Co' } })
+    fireEvent.click(screen.getByRole('button', { name: /حفظ المسودة/ }))
+    expect(await within(toPanel()).findByText(/The destination postal code is required/)).toBeTruthy()
+    expect(within(toPanel()).getByText(/Contact rejected by DHL/)).toBeTruthy()
+    const saves = svc.updateDraft.mock.calls.length
+    const postal = input(toPanel(), /^الرمز البريدي/)
+    fireEvent.change(postal, { target: { value: '34422' } })
+    expect(within(toPanel()).queryByText(/The destination postal code is required/)).toBeNull()
+    expect(state(postal)).toBe('valid')
+    expect(within(toPanel()).getByText(/Contact rejected by DHL/)).toBeTruthy() // not corrected yet
+    fireEvent.change(input(toPanel(), /^الاسم/), { target: { value: 'Omar Ali' } })
+    expect(within(toPanel()).queryByText(/Contact rejected by DHL/)).toBeNull()
+    expect(svc.updateDraft.mock.calls.length).toBe(saves)
+  })
+
+  it('address details: an older FAILED answer arriving after a newer success never shows an error nor replaces the address', async () => {
+    let failOld!: (e: unknown) => void
+    lookup.autocomplete.mockResolvedValue([
+      { id: 'old_place', main: '1 Old Street', secondary: 'Portland, OR, USA', short_address: null, address: null, provider: 'google' },
+      { id: 'new_place', main: '2 New Street', secondary: 'Portland, OR, USA', short_address: null, address: null, provider: 'google' },
+    ])
+    lookup.details.mockImplementation((id: string) => (id === 'old_place'
+      ? new Promise((_r, rej) => { failOld = rej })
+      : Promise.resolve({ address_line1: '2 New Street', address_line2: null, short_address: null, building_number: null, street: null, additional_number: null,
+        district: null, city: 'Portland', province: 'OR', postal_code: '97201', country_code: 'US' })))
+    renderAt()
+    await screen.findByTestId('parties-surface')
+    pickCountry(1, 'US')
+    const addr = input(toPanel(), /^العنوان 1/)
+    fireEvent.change(addr, { target: { value: '1 Old' } })
+    fireEvent.click(await screen.findByRole('option', { name: /1 Old Street/ }))
+    fireEvent.change(addr, { target: { value: '2 New' } })
+    fireEvent.click(await screen.findByRole('option', { name: /2 New Street/ }))
+    await waitFor(() => expect(input(toPanel(), /^المدينة/).value).toBe('Portland'))
+    await act(async () => { failOld(new ApiError('boom', 502, 'ADDRESS_PROVIDER_ERROR')) })
+    expect(within(toPanel()).queryByText(/تعذر جلب تفاصيل العنوان/)).toBeNull()
+    expect(input(toPanel(), /^العنوان 1/).value).toBe('2 New Street')
+    expect(input(toPanel(), /^الرمز البريدي/).value).toBe('97201')
+  })
+
+  it('Review never keeps a stale error: fixed on Parties → back on Review the old verdict is gone (re-validated from the current draft)', async () => {
+    svc.updateDraft.mockImplementation(async (_id: number, body: unknown) => shipment({ ...(body as object) }))
+    svc.validate.mockResolvedValueOnce({ ok: false, issues: [{ field: 'receiver.contact', message: 'Receiver name refused by DHL' }],
+      warnings: [], dhl_validation: { status: 'not_run', message: null }, shipment: shipment() })
+    renderAt('/create-shipment?draft=5')
+    await screen.findByText('عميل الاختبار')
+    goStep(/المراجعة/)
+    expect(await screen.findByText(/أخطاء تمنع الإنشاء \(1\)/)).toBeTruthy()
+    // back to Parties: the field shows the Backend's error until it is corrected
+    goStep(/الأطراف|المرسل والمستلم/)
+    const name = await waitFor(() => input(toPanel(), /^الاسم/))
+    expect(within(fieldOf(name)).getByText(/Receiver name refused by DHL/)).toBeTruthy()
+    fireEvent.change(name, { target: { value: 'Omar Ali' } })
+    expect(state(name)).toBe('valid')
+    expect(screen.queryByText(/Receiver name refused by DHL/)).toBeNull()
+    // the next DHL check is still running: the old verdict is NOT shown meanwhile
+    let finish!: (v: unknown) => void
+    svc.validate.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    goStep(/المراجعة/)
+    await waitFor(() => expect(svc.validate).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText(/أخطاء تمنع الإنشاء/)).toBeNull()
+    expect(screen.queryByText(/Receiver name refused by DHL/)).toBeNull()
+    await act(async () => { finish({ ok: true, issues: [], warnings: [], dhl_validation: { status: 'passed', message: null }, shipment: shipment({ creation_status: 'validated', dhl_validation_status: 'passed' }) }) })
+    expect(await screen.findByText(/اجتازت البيانات التحقق المحلي وتحقق DHL/)).toBeTruthy()
   })
 })

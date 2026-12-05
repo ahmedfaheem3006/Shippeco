@@ -379,8 +379,8 @@ function PostalCodeInput({ id, value, country, onChange, onPick, error, required
 
 // ── Phones (type, code, number, extension, SMS, add another) ──
 const PHONE_TYPES: Array<[PhoneType, string, string]> = [['mobile', 'هاتف متحرك', 'Mobile'], ['office', 'المكتب', 'Office'], ['fax', 'الفاكس', 'Fax']];
-function PhoneRows({ who, phones, country, onChange, err, t }: {
-  who: Who; phones: PhoneEntry[]; country: string; onChange: (p: PhoneEntry[]) => void; err: (k: string) => string | null; t: T;
+function PhoneRows({ who, phones, country, onChange, err, ok, t }: {
+  who: Who; phones: PhoneEntry[]; country: string; onChange: (p: PhoneEntry[]) => void; err: (k: string) => string | null; ok: (k: string) => boolean; t: T;
 }) {
   const set = (i: number, patch: Partial<PhoneEntry>) => onChange(phones.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   return (
@@ -393,14 +393,14 @@ function PhoneRows({ who, phones, country, onChange, err, t }: {
                 {PHONE_TYPES.map(([v, ar, en]) => <option key={v} value={v}>{t(ar, en)}</option>)}
               </select>
             )}</Field>
-            <Field label={t('الرمز', 'Code')} required={i === 0} error={i === 0 ? err(`${who}.phone_code`) : null}>{(id) => (
+            <Field label={t('الرمز', 'Code')} required={i === 0} error={i === 0 ? err(`${who}.phone_code`) : null} valid={i === 0 && ok(`${who}.phone_code`)}>{(id) => (
               <div className="relative">
                 <span className="absolute start-2.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none" dir="ltr">+</span>
                 <TextInput id={id} value={ph.code} onValue={(v) => set(i, { code: v.replace(/\D/g, '').slice(0, 4) })} ltr inputMode="numeric" className="ps-6"
                   error={i === 0 ? err(`${who}.phone_code`) : null} placeholder={country ? undefined : '966'} />
               </div>
             )}</Field>
-            <Field label={t('الهاتف', 'Phone')} required={i === 0} error={i === 0 ? err(`${who}.phone`) : null}>{(id) => (
+            <Field label={t('الهاتف', 'Phone')} required={i === 0} error={i === 0 ? err(`${who}.phone`) : null} valid={i === 0 && ok(`${who}.phone`)}>{(id) => (
               <TextInput id={id} type="tel" value={ph.number} onValue={(v) => set(i, { number: v.replace(/[^\d\s()+-]/g, '').slice(0, 30) })} ltr autoComplete="tel"
                 error={i === 0 ? err(`${who}.phone`) : null} placeholder="53 729 9636" />
             )}</Field>
@@ -517,8 +517,10 @@ function SaveContactDialog({ open, initialName, onClose, onSave, conflict, busy,
 }
 
 // ── One party (From / To) ──
-function PartyPanel({ who, value, onChange, err, t, lang }: {
-  who: Who; value: PartyForm; onChange: (p: PartyForm) => void; err: (k: string) => string | null; t: T; lang: CsLang;
+function PartyPanel({ who, value, onChange, err, ok = () => false, t, lang }: {
+  who: Who; value: PartyForm; onChange: (p: PartyForm) => void; err: (k: string) => string | null;
+  /** The field was flagged / edited and is now valid (green check). */
+  ok?: (k: string) => boolean; t: T; lang: CsLang;
 }) {
   const role = useAuthStore((s) => s.user?.role);
   const userId = useAuthStore((s) => (s.user as { id?: number } | null)?.id);
@@ -532,26 +534,38 @@ function PartyPanel({ who, value, onChange, err, t, lang }: {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const set = <K extends keyof PartyForm>(k: K, v: PartyForm[K]) => onChange({ ...value, [k]: v });
   const e = (k: string) => err(`${who}.${k}`);
+  const v = (k: string) => ok(`${who}.${k}`);
   const sa = value.country_code === 'SA';
+  // Address details answers: only the LATEST pick may fill the form or show an error (an older,
+  // slower answer — success or failure — never overrides a newer one).
+  const lookupSeq = useRef(0);
   const contactRole = who === 'shipper' ? 'sender' : 'receiver';
 
   // Address 1 suggestion → every address field (SPL National Address: authoritative)
   const pickAddress = async (s: AddressSuggestion, session: string) => {
+    const n = ++lookupSeq.current;
     setLookupError(null);
     try {
       const addr = s.address ?? (s.id ? await addressLookupService.details(s.id, value.country_code, session) : null);
+      if (n !== lookupSeq.current) return;
       if (addr) onChange(applyAddress(value, addr, s.provider !== 'google'));
     } catch (x) {
+      if (n !== lookupSeq.current) return;
       setLookupError(describeApiError(x, t('تعذر جلب تفاصيل العنوان — أكمل يدويًا.', 'Could not load the address details — complete it manually.')));
     }
   };
 
   // City suggestion → City + State (+ country); the postal code is left alone
   const pickCity = async (s: AddressSuggestion, session: string) => {
+    const n = ++lookupSeq.current;
     setLookupError(null);
     try {
-      if (s.id) onChange(applyCity(value, await addressLookupService.details(s.id, value.country_code, session), s.main));
+      if (!s.id) return;
+      const d = await addressLookupService.details(s.id, value.country_code, session);
+      if (n !== lookupSeq.current) return;
+      onChange(applyCity(value, d, s.main));
     } catch (x) {
+      if (n !== lookupSeq.current) return;
       setLookupError(describeApiError(x, t('تعذر جلب تفاصيل المدينة — أكمل الولاية يدويًا.', 'Could not load the city details — enter the state manually.')));
     }
   };
@@ -623,22 +637,22 @@ function PartyPanel({ who, value, onChange, err, t, lang }: {
         {value.saved_contact_id && <span className="ms-auto px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"><Database size={11} /> {t('من قاعدة البيانات', 'From database')}</span>}
       </h2>
 
-      <Field label={t('الاسم', 'Name')} required error={e('contact')}>{(id) => (
+      <Field label={t('الاسم', 'Name')} required error={e('contact')} valid={v('contact')}>{(id) => (
         <ContactNameInput id={id} who={who} value={value.contact} error={e('contact')} canSearch={canRead} lang={lang} t={t}
           placeholder={who === 'receiver' ? t('الاسم الأول والاسم الأخير', 'First name and last name') : undefined}
           onChange={(v) => onChange({ ...value, contact: v })}
           onPick={(c) => onChange(applyContact(value, c))} />
       )}</Field>
       <Check2 checked={value.business_contact} onChange={(v) => set('business_contact', v)} label={t('بيانات الشركة', 'Business Contact')} />
-      <Field label={t('الشركة', 'Company')} required error={e('company')}>{(id) => <TextInput id={id} value={value.company} onValue={(v) => set('company', v)} error={e('company')} ltr autoComplete="organization" />}</Field>
-      <Field label={t('البلد/الإقليم', 'Country/Territory')} required error={e('country_code')}>{(id) => (
+      <Field label={t('الشركة', 'Company')} required error={e('company')} valid={v('company')}>{(id) => <TextInput id={id} value={value.company} onValue={(v) => set('company', v)} error={e('company')} ltr autoComplete="organization" />}</Field>
+      <Field label={t('البلد/الإقليم', 'Country/Territory')} required error={e('country_code')} valid={v('country_code')}>{(id) => (
         <CountryCombobox id={id} value={value.country_code} error={e('country_code')} lang={lang} t={t} onChange={(code) => onChange(withCountry(value, code))} />
       )}</Field>
 
       {sa && <SaudiNotice t={t} />}
 
       {sa && (
-        <Field label={t('العنوان المختصر', 'Short Address')} error={e('address_line3')}
+        <Field label={t('العنوان المختصر', 'Short Address')} error={e('address_line3')} valid={v('address_line3')}
           hint={t('أدخل العنوان المختصر (مثل KUDA2519) لتعبئة العنوان الوطني تلقائيًا.', 'Enter the short address (e.g. KUDA2519) to fill the National Address automatically.')}>{(id) => (
           <ShortAddressInput id={id} value={value.short_address} error={e('address_line3')} t={t}
             onChange={(v) => set('short_address', v)} onPick={pickShort} />
@@ -650,25 +664,25 @@ function PartyPanel({ who, value, onChange, err, t, lang }: {
         </p>
       )}
 
-      <Field label={t('العنوان 1', 'Address 1')} required error={e('address_line1')}>{(id) => (
+      <Field label={t('العنوان 1', 'Address 1')} required error={e('address_line1')} valid={v('address_line1')}>{(id) => (
         <Address1Input id={id} value={value.address_line1} country={value.country_code} error={e('address_line1')} t={t}
           onChange={(v) => set('address_line1', v)} onPick={pickAddress} />
       )}</Field>
       {lookupError && <p className="-mt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300" role="status">{lookupError}</p>}
-      <Field label={t('عنوان 2', 'Address 2')} required={sa} error={e('address_line2')}>{(id) => <TextInput id={id} value={value.address_line2} onValue={(v) => set('address_line2', v)} error={e('address_line2')} ltr />}</Field>
+      <Field label={t('عنوان 2', 'Address 2')} error={e('address_line2')} valid={v('address_line2')}>{(id) => <TextInput id={id} value={value.address_line2} onValue={(v) => set('address_line2', v)} error={e('address_line2')} ltr />}</Field>
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
         <Field label={t('الضاحية', 'Suburb')} error={sa ? null : e('address_line3')}>{(id) => <TextInput id={id} value={value.suburb} onValue={(v) => set('suburb', v)} ltr error={sa ? null : e('address_line3')} />}</Field>
-        <Field label={t('المدينة', 'City')} required error={e('city')}>{(id) => (
+        <Field label={t('المدينة', 'City')} required error={e('city')} valid={v('city')}>{(id) => (
           <CityInput id={id} value={value.city} country={value.country_code} error={e('city')} t={t}
             onChange={(v) => set('city', v)} onPick={pickCity} />
         )}</Field>
-        <Field label={t('الولاية / المنطقة', 'State')} required={value.country_code === 'US'} error={e('province')}
+        <Field label={t('الولاية / المنطقة', 'State')} required={value.country_code === 'US'} error={e('province')} valid={v('province')}
           hint={stateName ? <span dir="ltr" data-testid="state-name">{stateName}</span> : undefined}>{(id) => (
             // a full state name («Oregon») becomes DHL's code («OR») when the field is left; the name stays shown
             <TextInput id={id} value={value.province} onValue={(v) => set('province', v)} onBlur={() => { const c = normalizeSubdivision(value.country_code, value.province); if (c !== value.province) set('province', c); }} error={e('province')} ltr />
           )}</Field>
-        <Field label={t('الرمز البريدي', 'Postal Code')} required={sa || value.country_code === 'US'} error={e('postal_code')}>{(id) => (
-          <PostalCodeInput id={id} value={value.postal_code} country={value.country_code} error={e('postal_code')} required={sa || value.country_code === 'US'} t={t}
+        <Field label={t('الرمز البريدي', 'Postal Code')} error={e('postal_code')} valid={v('postal_code')}>{(id) => (
+          <PostalCodeInput id={id} value={value.postal_code} country={value.country_code} error={e('postal_code')} t={t}
             onChange={(v) => set('postal_code', v)} onPick={pickPostal} />
         )}</Field>
       </div>
@@ -679,11 +693,11 @@ function PartyPanel({ who, value, onChange, err, t, lang }: {
       )}
       <Check2 checked={value.residential} onChange={(v) => set('residential', v)} label={t('عنوان سكني', 'Residential Address')} />
 
-      <Field label={t('عنوان البريد الإلكتروني', 'Email address')} error={e('email')}>{(id) => (
+      <Field label={t('عنوان البريد الإلكتروني', 'Email address')} error={e('email')} valid={v('email')}>{(id) => (
         <TextInput id={id} type="email" value={value.email} onValue={(v) => set('email', v)} error={e('email')} ltr autoComplete="email"
           placeholder={who === 'receiver' ? t('سترسل DHL إشعارات الشحنة إلى عنوان البريد الإلكتروني هذا', 'DHL will send shipment notifications to this email address') : undefined} />
       )}</Field>
-      <PhoneRows who={who} phones={value.phones} country={value.country_code} onChange={(p) => set('phones', p)} err={err} t={t} />
+      <PhoneRows who={who} phones={value.phones} country={value.country_code} onChange={(p) => set('phones', p)} err={err} ok={ok} t={t} />
 
       <Field label={t('رقم تعريف VAT/الضريبة', 'VAT/Tax ID')} error={null}>{(id) => <TextInput id={id} value={value.vat_tax_id} onValue={(v) => set('vat_tax_id', v.slice(0, 50))} ltr />}</Field>
       <div className="-mt-2 rounded-xl bg-slate-50 dark:bg-slate-900/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 flex gap-2">
@@ -814,8 +828,39 @@ function ClientPicker({ w, error, t }: { w: Wizard; error: string | null; t: T }
 export function StepParties({ w, showGate }: { w: Wizard; showGate: boolean }) {
   const { form, update, errors } = w;
   const { lang, t, dir } = useCsLang();
-  const gate: FieldErrors = showGate ? partiesGate(form, lang) : {};
-  const err = (k: string) => gate[k] ?? (errors[k] ? translateIssue(errors[k], lang) : null);
+  // The local rules, from the CURRENT form on every render: a corrected value is valid at once —
+  // no refresh, Next or «Validate again». Shown after a blocked Next, or on a field being edited.
+  const live: FieldErrors = partiesGate(form, lang);
+  /** Fields the person edited (typing, a suggestion, autofill): their state is shown live. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const markTouched = (who: 'shipper' | 'receiver', prev: PartyForm, next: PartyForm) => {
+    const keys: string[] = [];
+    for (const k of Object.keys(next) as Array<keyof PartyForm>) {
+      if (JSON.stringify(prev[k]) === JSON.stringify(next[k])) continue;
+      if (k === 'phones' || k === 'phone') keys.push(`${who}.phone`, `${who}.phone_code`);
+      else if (k === 'short_address' || k === 'suburb') keys.push(`${who}.address_line3`);
+      else keys.push(`${who}.${k}`);
+    }
+    if (keys.length) setTouched((s) => (keys.every((x) => s.has(x)) ? s : new Set([...s, ...keys])));
+  };
+  // Backend / DHL errors arrive already filtered: one about a value since corrected is gone (useShipmentWizard).
+  const err = (k: string) => ((showGate || touched.has(k)) && live[k] ? live[k] : null) ?? (errors[k] ? translateIssue(errors[k], lang) : null);
+  const hasValue = (k: string) => {
+    const [who, f] = k.split('.') as ['shipper' | 'receiver', string];
+    const p = form[who];
+    if (!p) return false;
+    if (f === 'phone') return !!p.phones[0]?.number.trim();
+    if (f === 'phone_code') return !!p.phones[0]?.code.trim();
+    if (f === 'address_line3') return !!(p.country_code === 'SA' ? p.short_address : p.suburb).trim();
+    const val = (p as unknown as Record<string, unknown>)[f];
+    return typeof val === 'string' ? !!val.trim() : !!val;
+  };
+  /** Green check: edited, now valid, not blank (an untouched or empty optional field shows nothing). */
+  const ok = (k: string) => touched.has(k) && !err(k) && hasValue(k);
+  const onParty = (who: 'shipper' | 'receiver') => (p: PartyForm) => {
+    markTouched(who, form[who], p);
+    update((f) => ({ ...f, [who]: p }));
+  };
   const swap = () => {
     if (form.items.length && !window.confirm(t('تبديل المرسل والمستلم يغيّر اتجاه الشحنة وقد يغيّر بيانات الجمارك — متابعة؟', 'Switching From and To changes the direction of the shipment and may change its customs data — continue?'))) return;
     // the SHIPPEC invoice customer never moves; each saved contact keeps its own database role
@@ -825,13 +870,13 @@ export function StepParties({ w, showGate }: { w: Wizard; showGate: boolean }) {
     <div className="space-y-4" dir={dir}>
       <Section title={t('العميل', 'Customer')} icon={<UserCheck size={18} className="text-indigo-600" />}
         description={t('الفاتورة تُنشأ تلقائيًا لهذا العميل بعد إنشاء الشحنة لدى DHL.', 'The invoice is created automatically for this customer once DHL creates the shipment.')}>
-        <ClientPicker w={w} error={gate.client ?? (errors.client ? translateIssue(errors.client, lang) : null)} t={t} />
+        <ClientPicker w={w} error={err('client')} t={t} />
       </Section>
 
       <section className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm min-w-0" aria-label={t('الأطراف', 'Parties')} data-testid="parties-surface">
         <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="p-4 sm:p-6 min-w-0">
-            <PartyPanel who="shipper" value={form.shipper} onChange={(p) => update((f) => ({ ...f, shipper: p }))} err={err} t={t} lang={lang} />
+            <PartyPanel who="shipper" value={form.shipper} onChange={onParty('shipper')} err={err} ok={ok} t={t} lang={lang} />
           </div>
           <div className="relative flex md:flex-col items-center justify-center px-4 py-1 md:px-2 md:py-6">
             <span aria-hidden className="absolute inset-x-4 top-1/2 h-px md:inset-x-auto md:left-1/2 md:top-6 md:bottom-6 md:h-auto md:w-px bg-slate-200 dark:bg-slate-700" />
@@ -841,7 +886,7 @@ export function StepParties({ w, showGate }: { w: Wizard; showGate: boolean }) {
             </button>
           </div>
           <div className="p-4 sm:p-6 min-w-0">
-            <PartyPanel who="receiver" value={form.receiver} onChange={(p) => update((f) => ({ ...f, receiver: p }))} err={err} t={t} lang={lang} />
+            <PartyPanel who="receiver" value={form.receiver} onChange={onParty('receiver')} err={err} ok={ok} t={t} lang={lang} />
           </div>
         </div>
       </section>

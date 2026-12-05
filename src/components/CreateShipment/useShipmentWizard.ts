@@ -11,7 +11,7 @@ import {
   dhlShipmentService, type CreateResult, type DhlShipment, type Issue, type ProductOption, type RateQuote, type ValidationResult,
 } from '../../services/dhlShipment.service';
 import {
-  availabilityKey, emptyForm, issuedInvoice, fromShipment, issuesToErrors, needsCustoms, routeIssuesText, routeSnapshot, toContent, toggleOptionalService, visibleSteps,
+  availabilityKey, emptyForm, fieldBasis, issuedInvoice, fromShipment, issuesToErrors, locateIssue, needsCustoms, routeIssuesText, routeSnapshot, toContent, toggleOptionalService, visibleSteps,
   type FieldErrors, type StepId, type WizardForm,
 } from './wizardModel';
 import { useCsLang } from './csLang';
@@ -57,6 +57,8 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [stepIssues, setStepIssues] = useState<Partial<Record<StepId, number>>>({});
+  /** The value each Backend / DHL error was reported for (fieldBasis): changed → the error is stale. */
+  const [errorBasis, setErrorBasis] = useState<Record<string, string>>({});
   const [products, setProducts] = useState<ProductOption[] | null>(null);
   const [quotes, setQuotes] = useState<RateQuote[] | null>(null);
   /** When SHIPPEC received the current DHL quotes (Backend rates_checked_at) — never the page time. */
@@ -103,11 +105,14 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
   const [validating, setValidating] = useState(false);
   const [pricing, setPricing] = useState<Pricing>({ selling_price: '', cost_mode: 'dhl_quote', manual_cost: '' });
   const [createPhase, setCreatePhase] = useState<CreatePhase>('idle');
-  const [createError, setCreateError] = useState<{ message: string; issues: Issue[] } | null>(null);
+  /** `json`: the draft content the failure was about — a changed draft no longer shows it. */
+  const [createError, setCreateError] = useState<{ message: string; issues: Issue[]; json?: string } | null>(null);
   const [result, setResult] = useState<CreateResult | null>(null);
   const inFlight = useRef(false);
 
   const contentJson = useMemo(() => JSON.stringify(toContent(form)), [form]);
+  const formRef = useRef(form);
+  useEffect(() => { formRef.current = form; }, [form]);
   const dirty = savedJson !== contentJson;
   const steps = useMemo(() => visibleSteps(form), [form]);
   const snapshot = useMemo(() => routeSnapshot(form), [form]);
@@ -163,9 +168,27 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
 
   const showIssues = useCallback((issues: Issue[]) => {
     const { errors: e, byStep } = issuesToErrors(issues);
+    const f = formRef.current;
     setErrors(e);
     setStepIssues(byStep);
+    setErrorBasis(Object.fromEntries(Object.keys(e).map((k) => [k, fieldBasis(f, k)])));
   }, []);
+
+  /**
+   * The errors still about the CURRENT values: a field the person corrected after the verdict no
+   * longer shows its old error (nor counts on its step) — no refresh, Next or «Validate again».
+   */
+  const activeErrors = useMemo(() => {
+    const out: FieldErrors = {};
+    for (const [k, msg] of Object.entries(errors)) if (!(k in errorBasis) || errorBasis[k] === fieldBasis(form, k)) out[k] = msg;
+    return out;
+  }, [errors, errorBasis, form]);
+  const activeStepIssues = useMemo(() => {
+    if (Object.keys(activeErrors).length === Object.keys(errors).length) return stepIssues;
+    const out: Partial<Record<StepId, number>> = {};
+    for (const k of Object.keys(activeErrors)) { const st = locateIssue(k).step; out[st] = (out[st] ?? 0) + 1; }
+    return out;
+  }, [activeErrors, errors, stepIssues]);
 
   /**
    * The SHIPPEC price travels with the draft: whoever prepares the shipment prices it, and whoever
@@ -421,7 +444,7 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
           sh = v.shipment;
           if (!v.ok || v.dhl_validation.status !== 'passed') {
             showIssues(v.issues);
-            setCreateError({ message: v.ok ? tRef.current('لم يكتمل تحقق DHL — أعد المحاولة بعد قليل', 'DHL validation did not complete — try again shortly') : tRef.current('البيانات لا تجتاز التحقق — صحّح الحقول المحددة', 'The data does not pass validation — correct the marked fields'), issues: v.issues });
+            setCreateError({ message: v.ok ? tRef.current('لم يكتمل تحقق DHL — أعد المحاولة بعد قليل', 'DHL validation did not complete — try again shortly') : tRef.current('البيانات لا تجتاز التحقق — صحّح الحقول المحددة', 'The data does not pass validation — correct the marked fields'), issues: v.issues, json });
             return;
           }
         }
@@ -444,7 +467,7 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
       const issues = issuesOf(err);
       if (issues.length) showIssues(issues);
       // issues stay as the Backend wrote them; the review shows them in the current language
-      setCreateError({ message: describeApiError(err, tRef.current('تعذر إنشاء الشحنة', 'Could not create the shipment')), issues });
+      setCreateError({ message: describeApiError(err, tRef.current('تعذر إنشاء الشحنة', 'Could not create the shipment')), issues, json: JSON.stringify(toContent(form)) });
       setCreatePhase('idle');
     } finally {
       inFlight.current = false;
@@ -465,6 +488,7 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
     setStep('parties');
     setErrors({});
     setStepIssues({});
+    setErrorBasis({});
     setProducts(null);
     setQuotes(null);
     setQuotedAt(null);
@@ -479,13 +503,15 @@ export function useShipmentWizard(opts: { draftId?: number | null } = {}) {
   }, []);
 
   return {
-    form, update, shipment, setShipment, step, setStep, steps, loading, loadError, saving, dirty, errors, stepIssues,
+    form, update, shipment, setShipment, step, setStep, steps, loading, loadError, saving, dirty, errors: activeErrors, stepIssues: activeStepIssues,
     pickupBookingEnabled,
     dateStatus: dateAvail.key === availabilityKey(form) ? dateAvail.map : ({} as Record<string, DateStatus>),
     nextDate, findNextAvailableDate,
     save, products, quotes, quote, quotedAt, servicesLoading, servicesError, servicesStale, fetchServices, toggleService, changeShipmentDate, chooseProduct, selecting,
     validate, validation, validating, validationCurrent: validatedJson === contentJson && !!validation,
-    pricing, setPricing, dhlCost, create, createPhase, createError, result, setResult, reset, customs: needsCustoms(form),
+    pricing, setPricing, dhlCost, create, createPhase, result, setResult, reset, customs: needsCustoms(form),
+    // a creation failure about an earlier version of the draft is not shown as the current state
+    createError: createError && (!createError.json || createError.json === contentJson) ? createError : null,
   };
 }
 export type Wizard = ReturnType<typeof useShipmentWizard>;

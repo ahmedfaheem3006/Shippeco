@@ -66,8 +66,11 @@ describe('wizard model', () => {
       }
     }
     expect(partiesGate({ ...ok, receiver: { ...ok.receiver, vat_tax_id: '', eori: '' } })).toEqual({});
-    expect(partiesGate({ ...ok, receiver: { ...ok.receiver, address_line2: '' } })).toEqual({ 'receiver.address_line2': 'عنوان 2 مطلوب للعناوين السعودية (الرقم الإضافي والحي).' });
-    expect(Object.keys(partiesGate({ ...ok, receiver: { ...usParty(), province: '', postal_code: '' } }))).toEqual(['receiver.postal_code', 'receiver.province']);
+    // Address 2 and the postal code are optional (sender + receiver, Saudi or not); only the US state code stays required
+    for (const who of ['shipper', 'receiver'] as const) {
+      expect(partiesGate({ ...ok, [who]: { ...ok[who], address_line2: '', postal_code: '' } })).toEqual({});
+    }
+    expect(Object.keys(partiesGate({ ...ok, receiver: { ...usParty(), province: '', postal_code: '' } }))).toEqual(['receiver.province']);
     expect(partiesGate({ ...ok, shipper: { ...ok.shipper, city: '' } }, 'en')).toEqual({ 'shipper.city': 'City is required.' });
     expect(stepMissing({ ...ok, receiver: { ...ok.receiver, contact: '' } }, 'parties', 'en')).toEqual(['To: Name']);
   });

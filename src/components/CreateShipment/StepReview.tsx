@@ -12,7 +12,7 @@ import { ChargeTable } from './StepService';
 import { useCsLang } from './csLang';
 import { issuedInvoice,
   ALL_STEPS, canShipment, composePhone, countryName, effectiveInvoiceType, isInternational, itemTotals, kg, locateIssue, maskAccount, money, optionalServiceRows, packageTotals, PICKUP_LOCATION_LABELS, purposeLabel, stepLabel,
-  translateIssue, type StepId,
+  stepMissing, translateIssue, type StepId,
 } from './wizardModel';
 import type { Wizard } from './useShipmentWizard';
 
@@ -79,7 +79,10 @@ export function StepReview({ w, onGo }: { w: Wizard; onGo: (s: StepId) => void }
     const r = rows.find((x) => x.code === c);
     return r ? `${r.name}${r.price != null ? ` (${money(r.price, r.currency ?? 'SAR', lang)})` : ''}` : c;
   });
-  const issues = validation?.issues ?? [];
+  // Only a verdict about the CURRENT draft is shown as blocking: after a correction elsewhere the old
+  // result is history (the review validates again when it opens; «Validate again» runs it on demand).
+  const current = w.validationCurrent;
+  const issues = current ? validation?.issues ?? [] : [];
   const warnings = validation?.warnings ?? [];
   // information from DHL's own answers (e.g. Paperless Trade available for the chosen service) — never a warning
   const notices = validation?.notices ?? [];
@@ -91,6 +94,9 @@ export function StepReview({ w, onGo }: { w: Wizard; onGo: (s: StepId) => void }
   const busy = w.createPhase !== 'idle' && w.createPhase !== 'done';
   const blockers: string[] = [];
   if (!form.client_id) blockers.push(t('اختر عميل SHIPPEC (صاحب الفاتورة)', 'Select the SHIPPEC customer (invoice owner)'));
+  // the local rules, recomputed from the current draft (a field fixed meanwhile is not listed)
+  const partiesMissing = stepMissing(form, 'parties', lang).filter((m) => !/العميل|Customer/.test(m));
+  if (partiesMissing.length) blockers.push(`${t('أكمل بيانات الأطراف', 'Complete the parties')}: ${partiesMissing.join('، ')}`);
   if (!form.product_code) blockers.push(t('اختر خدمة DHL', 'Choose a DHL service'));
   if (!priced) blockers.push(t('أدخل سعر البيع للعميل', 'Enter the selling price for the customer'));
   if (form.pickup_option === 'schedule' && w.pickupBookingEnabled === false) {
@@ -106,6 +112,8 @@ export function StepReview({ w, onGo }: { w: Wizard; onGo: (s: StepId) => void }
       <Section title={t('التحقق', 'Validation')} icon={<ShieldCheck size={18} className="text-indigo-600" />} actions={<Button variant="secondary" onClick={() => void w.validate()} loading={w.validating}>{t('إعادة التحقق', 'Validate again')}</Button>}>
         {w.validating ? (
           <p className="text-sm text-slate-600 dark:text-slate-300 flex items-center gap-2" role="status"><Loader2 size={16} className="animate-spin" /> {t('جاري التحقق من البيانات (محليًا ثم لدى DHL دون إنشاء أي شحنة)…', 'Validating the data (locally, then with DHL — nothing is created)…')}</p>
+        ) : validation && !current ? (
+          <Note tone="warn">{t('تغيّرت بيانات الشحنة بعد آخر تحقق — النتيجة السابقة لم تعد سارية. اضغط «إعادة التحقق».', 'The shipment data changed since the last check — the earlier result no longer applies. Press «Validate again».')}</Note>
         ) : validation ? (
           <div className="space-y-3">
             {issues.length > 0 ? (

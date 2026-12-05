@@ -31,7 +31,7 @@ export function BundleButtons({ shipmentId, onDownloaded, primary = true, showPr
     <>
       <Button variant={primary ? 'primary' : 'secondary'} loading={b.busy === 'download'} disabled={!!b.busy} data-testid="download-documents"
         onClick={async () => { if (await b.download()) onDownloaded?.(); }}>
-        <Download size={16} /> {t('تنزيل المستندات كاملة', 'Download Documents')}
+        <Download size={16} /> {t('ملصق الشحن الكامل', 'Full Shipment Documents')}
       </Button>
       {showPrint && (
         <Button variant="secondary" loading={b.busy === 'print'} disabled={!!b.busy} data-testid="reprint-documents" onClick={() => void b.print()}>

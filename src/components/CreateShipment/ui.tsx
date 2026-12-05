@@ -13,14 +13,24 @@ export const inputCls = (error?: string | null) =>
     error ? 'border-red-300 dark:border-red-800 bg-red-50/40' : 'border-slate-200 dark:border-slate-700'
   }`;
 
-export function Field({ label, hint, error, required, children, className = '' }: {
-  label: string; hint?: React.ReactNode; error?: string | null; required?: boolean; children: (id: string) => React.ReactNode; className?: string;
+/**
+ * `valid`: the field was flagged or edited and is now correct — a small green check (never on an
+ * untouched blank field; the caller decides). `data-field-state` = invalid | valid for tests / styling.
+ */
+export function Field({ label, hint, error, required, valid, children, className = '' }: {
+  label: string; hint?: React.ReactNode; error?: string | null; required?: boolean; valid?: boolean; children: (id: string) => React.ReactNode; className?: string;
 }) {
   const id = useId();
+  const state = error ? 'invalid' : valid ? 'valid' : undefined;
   return (
-    <div className={`min-w-0 space-y-1 ${className}`}>
-      <label htmlFor={id} className="block text-xs font-bold text-slate-500 dark:text-slate-400">
-        {label}{required && <span className="text-red-500 ms-0.5" aria-hidden="true">*</span>}
+    <div className={`min-w-0 space-y-1 ${className}`} data-field-state={state}>
+      <label htmlFor={id} className="flex items-center gap-1 text-xs font-bold text-slate-500 dark:text-slate-400">
+        <span>{label}{required && <span className="text-red-500 ms-0.5" aria-hidden="true">*</span>}</span>
+        {state === 'valid' && (
+          <span className="inline-flex items-center text-emerald-600 dark:text-emerald-400" data-testid="field-valid" role="img" aria-label="✓">
+            <Check size={13} strokeWidth={3} aria-hidden="true" />
+          </span>
+        )}
       </label>
       {children(id)}
       {error ? (

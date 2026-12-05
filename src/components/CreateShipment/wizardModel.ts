@@ -721,46 +721,108 @@ export function translateIssue(message: string, lang: CsLang = 'ar'): string {
 }
 
 /** The required fields of one party, in display order. */
-type PartyField = 'contact' | 'company' | 'country_code' | 'address_line1' | 'address_line2' | 'city' | 'postal_code' | 'province' | 'phone_code' | 'phone';
+type PartyField = 'contact' | 'company' | 'country_code' | 'address_line1' | 'address_line2' | 'address_line3' | 'city' | 'postal_code' | 'province' | 'phone_code' | 'phone';
 const PARTY_FIELD_NAME: Record<PartyField, [string, string]> = {
   contact: ['الاسم', 'Name'], company: ['الشركة', 'Company'], country_code: ['البلد/الإقليم', 'Country/Territory'], address_line1: ['العنوان 1', 'Address 1'],
-  address_line2: ['عنوان 2', 'Address 2'], city: ['المدينة', 'City'], postal_code: ['الرمز البريدي', 'Postal Code'], province: ['الولاية / المنطقة', 'State'],
-  phone_code: ['الرمز', 'Code'], phone: ['الهاتف', 'Phone'],
+  address_line2: ['عنوان 2', 'Address 2'], address_line3: ['العنوان المختصر', 'Short Address'], city: ['المدينة', 'City'], postal_code: ['الرمز البريدي', 'Postal Code'],
+  province: ['الولاية / المنطقة', 'State'], phone_code: ['الرمز', 'Code'], phone: ['الهاتف', 'Phone'],
 };
-const PARTY_FIELD_MESSAGE: Record<PartyField, [string, string]> = {
+/** Messages of the REQUIRED fields (Address 2, Short Address and Postal Code are never required). */
+const PARTY_FIELD_MESSAGE: Record<Exclude<PartyField, 'address_line2' | 'address_line3' | 'postal_code'>, [string, string]> = {
   contact: ['الاسم مطلوب.', 'Name is required.'], company: ['اسم الشركة مطلوب.', 'Company is required.'], country_code: ['البلد/الإقليم مطلوب.', 'Country is required.'],
-  address_line1: ['العنوان 1 مطلوب.', 'Address 1 is required.'], address_line2: ['عنوان 2 مطلوب للعناوين السعودية (الرقم الإضافي والحي).', 'Address 2 is required for Saudi addresses (additional number and district).'],
-  city: ['المدينة مطلوبة.', 'City is required.'], postal_code: ['الرمز البريدي مطلوب لهذا البلد.', 'Postal code is required for this country.'],
+  address_line1: ['العنوان 1 مطلوب.', 'Address 1 is required.'], city: ['المدينة مطلوبة.', 'City is required.'],
   province: ['الولاية مطلوبة لهذا البلد.', 'State is required for this country.'], phone_code: ['رمز الاتصال الدولي مطلوب.', 'Phone code is required.'],
   phone: ['رقم الهاتف مطلوب.', 'Phone number is required.'],
 };
-/** Required for Next on the Parties screen — plus the country rules DHL enforces (Saudi National Address, US state + ZIP). */
-export function partyMissing(p: PartyForm): PartyField[] {
-  const out: PartyField[] = [];
+/**
+ * Required for Next on the Parties screen (any country): name, company, country, Address 1,
+ * city, phone — and the US state code. Address 2 and the postal code are optional everywhere:
+ * a route that needs a postal code is DHL's own verdict (shown on the Postal Code field).
+ */
+export function partyMissing(p: PartyForm): Array<keyof typeof PARTY_FIELD_MESSAGE> {
+  const out: Array<keyof typeof PARTY_FIELD_MESSAGE> = [];
   const first = p.phones[0];
   if (!p.contact.trim()) out.push('contact');
   if (!p.company.trim()) out.push('company');
   if (!p.country_code) out.push('country_code');
   if (!p.address_line1.trim()) out.push('address_line1');
-  if (p.country_code === 'SA' && !p.address_line2.trim()) out.push('address_line2');
   if (!p.city.trim()) out.push('city');
-  if ((p.country_code === 'SA' || p.country_code === 'US') && !p.postal_code.trim()) out.push('postal_code');
   if (p.country_code === 'US' && !p.province.trim()) out.push('province');
   if (!first || !first.code.replace(/\D/g, '')) out.push('phone_code');
   if (!first || !first.number.trim()) out.push('phone');
   return out;
 }
+
+const SA_NUMBER_LINE = /^\d{4},?\s+\S/;
+/**
+ * The format rules the Backend applies (mydhl/dhlValidation) to what has been TYPED — checked
+ * live, so a corrected value clears its error at once. An empty optional field is never an error.
+ */
+export function partyFormatErrors(p: PartyForm, lang: CsLang = 'ar'): Partial<Record<PartyField, string>> {
+  const e: Partial<Record<PartyField, string>> = {};
+  const T = (ar: string, en: string) => tr(lang, ar, en);
+  const v = (s: string) => (s ?? '').trim();
+  for (const k of ['company', 'contact', 'address_line1', 'address_line2', 'city', 'province', 'postal_code'] as const) {
+    if (v(p[k]) && !isLatin(v(p[k]))) e[k] = T('DHL تقبل الأحرف اللاتينية فقط.', 'DHL accepts Latin characters only.');
+  }
+  if (p.country_code === 'US') {
+    const state = normalizeSubdivision('US', v(p.province));
+    if (state && !e.province && !/^[A-Z]{2}$/.test(state)) e.province = T('الولايات المتحدة: أدخل رمز الولاية من حرفين، مثل OR.', 'United States: the 2-letter state code is required, e.g. "OR".');
+    if (v(p.postal_code) && !e.postal_code && !/^\d{5}(?:-?\d{4})?$/.test(v(p.postal_code))) e.postal_code = T('الرمز البريدي الأمريكي: 5 أرقام أو ZIP+4، مثل 48126.', 'US ZIP code: 5 digits or ZIP+4, e.g. 48126.');
+  }
+  if (p.country_code === 'SA') {
+    if (v(p.address_line1) && !e.address_line1 && !SA_NUMBER_LINE.test(v(p.address_line1))) {
+      e.address_line1 = T('العنوان الوطني: رقم المبنى (4 أرقام) ثم اسم الشارع، مثل 7540 Prince Mutaib bin Abdulaziz.', 'National Address: the 4-digit building number, then the street, e.g. 7540 Prince Mutaib bin Abdulaziz.');
+    }
+    if (v(p.address_line2) && !e.address_line2 && !SA_NUMBER_LINE.test(v(p.address_line2))) {
+      e.address_line2 = T('عنوان 2 اختياري — إن أُدخل: الرقم الإضافي (4 أرقام) ثم الحي، مثل 3538 Al Rawdah Dist.', 'Address 2 is optional — when given: the 4-digit additional number, then the district, e.g. 3538 Al Rawdah Dist.');
+    }
+    if (v(p.postal_code) && !e.postal_code && !/^\d{5}$/.test(v(p.postal_code))) e.postal_code = T('الرمز البريدي السعودي: 5 أرقام، مثل 32256.', 'Saudi postal code: 5 digits, e.g. 32256.');
+    if (v(p.short_address) && !/^[A-Z]{4}\d{4}$/.test(v(p.short_address).toUpperCase())) e.address_line3 = T('العنوان المختصر: 4 أحرف + 4 أرقام، مثل EDMA7540.', 'Short address: 4 letters + 4 digits, e.g. EDMA7540.');
+  }
+  return e;
+}
+
 /**
  * The Parties gate: field key → message (client, shipper.*, receiver.*). Empty = Next allowed.
- * Saved contacts and address suggestions fill the form; they never bypass this check.
+ * Computed from the CURRENT form every time (never a remembered verdict): a fixed field is valid
+ * at once. Saved contacts and address suggestions fill the form; they never bypass this check.
  */
 export function partiesGate(f: WizardForm, lang: CsLang = 'ar'): FieldErrors {
   const errors: FieldErrors = {};
   if (!f.client_id) errors.client = tr(lang, 'اختر عميل SHIPPEC (صاحب الفاتورة).', 'Select the SHIPPEC customer (invoice owner).');
   for (const who of ['shipper', 'receiver'] as const) {
     for (const k of partyMissing(f[who])) errors[`${who}.${k}`] = tr(lang, ...PARTY_FIELD_MESSAGE[k]);
+    for (const [k, msg] of Object.entries(partyFormatErrors(f[who], lang))) if (msg && !errors[`${who}.${k}`]) errors[`${who}.${k}`] = msg;
   }
   return errors;
+}
+
+/**
+ * What a field key's error was ABOUT: the current value(s) the field shows, as text. An error
+ * reported for one basis (a Backend / DHL verdict) is stale once the basis changes — the person
+ * corrected the field — and is no longer shown or counted. Unknown keys have a fixed basis.
+ */
+export function fieldBasis(f: WizardForm, key: string): string {
+  const parts = key.split('.');
+  const top = (f as unknown as Record<string, unknown>)[parts[0]];
+  if (/^(shipper|receiver|pickup_address)$/.test(parts[0]) && top && typeof top === 'object') {
+    const p = top as PartyForm;
+    if (parts.length === 1) return JSON.stringify(p);
+    const k = parts[1];
+    if (k === 'phone' || k === 'phone_code') return JSON.stringify([p.phones, p.phone]);
+    if (k === 'address_line1') return JSON.stringify([p.address_line1, p.na?.building_number, p.na?.street, p.use_na, p.country_code]);
+    if (k === 'address_line2') return JSON.stringify([p.address_line2, p.na?.additional_number, p.na?.district, p.use_na, p.country_code]);
+    if (k === 'address_line3') return JSON.stringify([p.address_line3, p.short_address, p.suburb, p.na?.short_address, p.use_na, p.country_code]);
+    return JSON.stringify([(p as unknown as Record<string, unknown>)[k], p.country_code]);
+  }
+  if (key === 'client') return JSON.stringify(f.client_id);
+  let v: unknown = f;
+  for (const seg of parts) {
+    if (v == null || typeof v !== 'object') return '';
+    v = (v as Record<string, unknown>)[seg];
+  }
+  return v === undefined ? '' : JSON.stringify(v);
 }
 
 /** Latin only (DHL); the same rule as the Backend's findNonLatinStrings, for one text. */
@@ -953,7 +1015,10 @@ export function stepMissing(f: WizardForm, step: StepId, lang: CsLang = 'ar'): s
   switch (step) {
     case 'parties':
       for (const [who, label] of [['shipper', T('المرسل', 'From')], ['receiver', T('المستلم', 'To')]] as const) {
-        for (const k of partyMissing(f[who])) miss.push(`${label}: ${tr(lang, ...PARTY_FIELD_NAME[k])}`);
+        const missing: PartyField[] = partyMissing(f[who]);
+        for (const k of missing) miss.push(`${label}: ${tr(lang, ...PARTY_FIELD_NAME[k])}`);
+        // a typed value in the wrong format (live: it leaves the summary as soon as it is fixed)
+        for (const k of Object.keys(partyFormatErrors(f[who], lang)) as PartyField[]) if (!missing.includes(k)) miss.push(`${label}: ${tr(lang, ...PARTY_FIELD_NAME[k])}`);
       }
       if (!f.client_id) miss.push(T('العميل (للفاتورة)', 'Customer (invoice)'));
       break;
