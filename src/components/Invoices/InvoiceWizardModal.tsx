@@ -8,11 +8,12 @@ import { computeLegacyPrice, getZoneInfoLegacy, type LegacyService } from '../..
 import {
   X, Calculator, Edit3, Save, Zap, Home,
   DownloadCloud, UploadCloud, MapPin,
-  Box, Truck, AlertCircle, Trash2
+  Box, Truck, AlertCircle, Trash2, ShieldAlert, RotateCcw
 } from 'lucide-react'
 import { SearchableClientInput } from '../shared/SearchableClientInput'
 import { ReceiptAttachmentsField } from './ReceiptAttachmentsField'
 import { invoiceService } from '../../services/invoiceService'
+import { useAuthStore } from '../../hooks/useAuthStore'
 
 type Prefill = {
   price?: string
@@ -110,6 +111,19 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
   const priceRef = useRef<HTMLInputElement | null>(null)
   const [existingReceipts, setExistingReceipts] = useState<InvoiceReceipt[]>([])
   const [pendingReceiptFiles, setPendingReceiptFiles] = useState<File[]>([])
+  const user = useAuthStore((s) => s.user)
+  const canReversePayment = user?.role === 'admin' || user?.role === 'accountant'
+  const [reversalReason, setReversalReason] = useState('')
+  const [reversalConfirmOpen, setReversalConfirmOpen] = useState(false)
+  const [pendingSaveOptions, setPendingSaveOptions] = useState<{ asDraft: boolean } | null>(null)
+
+  const initialStatus = initialDraft?.status
+  const initialPaid = Number(initialDraft?.partialPaid || 0)
+  const isPaymentReversal =
+    Boolean(editingInvoiceId) &&
+    (initialStatus === 'paid' || initialStatus === 'partial' || initialPaid > 0) &&
+    (draft.status === 'unpaid' || (draft.status === 'partial' && Number(draft.partialPaid || 0) < initialPaid))
+  const activeReceiptsCount = existingReceipts.filter((r) => r.status !== 'rejected').length
 
   useEffect(() => {
     if (!open) return
@@ -159,6 +173,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
     const hasBase = Boolean(draft.client.trim() && draft.phone.trim());
     if (!hasBase) return false;
     if (dailyValueError || dailyWeightError) return false;
+    if (isPaymentReversal && !canReversePayment) return false;
 
     // Stricter validations if Paymob is chosen
     if (draft.payment === 'سداد إلكتروني') {
@@ -168,7 +183,33 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
       return !isInvalidPhone;
     }
     return true;
-  }, [draft.client, draft.phone, draft.payment, draft.clientEmail, dailyValueError, dailyWeightError])
+  }, [draft.client, draft.phone, draft.payment, draft.clientEmail, dailyValueError, dailyWeightError, isPaymentReversal, canReversePayment])
+
+  const handleAttemptSave = (asDraft: boolean) => {
+    if (saving || !canSubmit) return
+    if (isPaymentReversal) {
+      if (!canReversePayment) return
+      setPendingSaveOptions({ asDraft })
+      setReversalConfirmOpen(true)
+      return
+    }
+    onSave(draft, { asDraft }, pendingReceiptFiles)
+  }
+
+  const handleConfirmReversalSave = () => {
+    if (saving || !canReversePayment) return
+    const opts = pendingSaveOptions ?? { asDraft: false }
+    setReversalConfirmOpen(false)
+    onSave(
+      {
+        ...draft,
+        confirmReversal: true,
+        reversalReason: reversalReason.trim() || 'إيصال سداد غير صحيح — إرجاع الفاتورة إلى غير مدفوعة',
+      },
+      opts,
+      pendingReceiptFiles
+    )
+  }
 
   const backStep = useMemo(() => computeBackStep(mode, step), [mode, step])
 
@@ -538,10 +579,63 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                  </div>
                  <div className="flex flex-col gap-1.5">
                    <label className="text-xs font-bold text-gray-500 dark:text-gray-400">حالة السداد الأولية</label>
-                   <select className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-sm font-bold text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500/50" value={draft.status} onChange={(e) => setDraft((p) => ({ ...p, status: e.target.value as InvoiceStatus }))}>
+                   <select
+                     aria-label="حالة السداد"
+                     className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-sm font-bold text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500/50"
+                     value={draft.status}
+                     onChange={(e) => {
+                       const nextStatus = e.target.value as InvoiceStatus
+                       setDraft((p) => ({
+                         ...p,
+                         status: nextStatus,
+                         partialPaid:
+                           nextStatus === 'unpaid' || nextStatus === 'returned'
+                             ? '0'
+                             : nextStatus === 'paid'
+                               ? (p.price || p.partialPaid)
+                               : p.partialPaid,
+                       }))
+                     }}
+                   >
                      <option value="unpaid">لم يتم الدفع بعد 🔴</option><option value="partial">دفعة مقدمة / عربون 🟡</option><option value="paid">مسددة بالكامل خالص ✅</option><option value="returned">مرتجعة 🟣</option>
                    </select>
                  </div>
+
+                 {isPaymentReversal && (
+                   <div className={`sm:col-span-2 rounded-xl border p-3.5 space-y-2 ${
+                     canReversePayment
+                       ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-300'
+                       : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300'
+                   }`} data-testid="payment-reversal-notice">
+                     <div className="flex items-center gap-2 text-xs font-bold">
+                       <ShieldAlert size={16} className="shrink-0" />
+                       {canReversePayment ? (
+                         <span>تنبيه محاسبي: سيتم عكس السداد وإعادة حساب الأرصدة · Payment Reversal Notice</span>
+                       ) : (
+                         <span>غير مصرح بعكس السداد (يتطلب صلاحية مدير أو محاسب) · Unauthorized: Admin or Accountant role required</span>
+                       )}
+                     </div>
+                     {canReversePayment && (
+                       <>
+                         <ul className="text-[11px] leading-relaxed list-disc pr-4 space-y-0.5">
+                           <li>سيصبح المبلغ المدفوع 0.00 ر.س وسيعود المتبقي لكامل قيمة الفاتورة ({Number(draft.price || 0).toFixed(2)} ر.س) · Paid → 0.00, Remaining → full total.</li>
+                           <li>سيتم عكس حركات الدفع المسجلة مع حفظ السجل التدقيقي، ورفض الإيصالات النشطة ({activeReceiptsCount}) · Posted payments reversed &amp; active receipts marked rejected.</li>
+                         </ul>
+                         <div className="flex flex-col gap-1 pt-1">
+                           <label htmlFor="wizard-reversal-reason" className="text-[11px] font-bold">سبب عكس السداد / Reversal reason</label>
+                           <input
+                             id="wizard-reversal-reason"
+                             type="text"
+                             value={reversalReason}
+                             onChange={(e) => setReversalReason(e.target.value)}
+                             placeholder="مثال: إيصال تحويل بنكي غير صحيح / Incorrect payment receipt"
+                             className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-lg px-3 py-2 text-xs text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500/40"
+                           />
+                         </div>
+                       </>
+                     )}
+                   </div>
+                 )}
 
                  <div className="flex flex-col gap-1.5">
                     <label className="text-xs font-bold text-gray-500 dark:text-gray-400">مسار إتمام الدفع</label>
@@ -661,7 +755,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
 
                       
 
-                 {draft.payment === 'تحويل بنكي' && (
+                 {(draft.payment === 'تحويل بنكي' || (Boolean(editingInvoiceId) && existingReceipts.length > 0)) && (
                    <ReceiptAttachmentsField
                      invoiceId={editingInvoiceId}
                      existing={existingReceipts}
@@ -669,6 +763,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                      pendingFiles={pendingReceiptFiles}
                      onPendingFilesChange={setPendingReceiptFiles}
                      disabled={Boolean(saving)}
+                     canReject={canReversePayment}
                    />
                  )}
 
@@ -725,24 +820,105 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
               <button
                 type="button"
                 className="px-6 py-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 hover:bg-amber-500/20 text-sm font-bold rounded-xl transition-colors disabled:opacity-50"
-                onClick={() => onSave(draft, { asDraft: true }, pendingReceiptFiles)}
+                onClick={() => handleAttemptSave(true)}
                 disabled={Boolean(saving) || !canSubmit}
               >
                 حفظ بمسودة (قيد الإعداد)
               </button>
               <button
                 type="button"
+                data-testid="invoice-wizard-submit"
                 className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white hover:bg-indigo-600 hover:bg-indigo-700 text-white/90 shadow-lg shadow-indigo-500/20 text-white text-sm font-bold rounded-xl flex items-center gap-2 transition-transform active:scale-95 disabled:opacity-50"
-                onClick={() => onSave(draft, { asDraft: false }, pendingReceiptFiles)}
+                onClick={() => handleAttemptSave(false)}
                 disabled={Boolean(saving) || !canSubmit}
               >
                 {saving ? <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin"></div> : <Save size={16} />}
-                إصدار الفاتورة النهائية
+                {saving ? 'جاري الحفظ...' : editingInvoiceId ? 'حفظ التعديلات' : 'إصدار الفاتورة النهائية'}
               </button>
             </>
           )}
         </div>
       </div>
+
+      {reversalConfirmOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="alertdialog" aria-modal="true" data-testid="payment-reversal-confirm-dialog">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-2xl shadow-2xl border border-amber-200 dark:border-amber-800/40 p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 shrink-0">
+                <RotateCcw size={20} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-black text-gray-900 dark:text-white">
+                  تأكيد عكس السداد · Confirm Payment Reversal
+                </h3>
+                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                  سيتم تنفيذ عكس مالي ذري لهذه الفاتورة وتحديث رصيد العميل والتقارير ولوحة التحكم فورًا:
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-3 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-gray-500">إجمالي الفاتورة · Invoice Total</span>
+                <span className="font-mono font-bold text-gray-900 dark:text-white">{Number(draft.price || 0).toFixed(2)} SAR</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">المدفوع · Paid Amount</span>
+                <span className="font-mono font-bold text-red-600 dark:text-red-400">
+                  {initialPaid.toFixed(2)} → {draft.status === 'unpaid' ? '0.00' : Number(draft.partialPaid || 0).toFixed(2)} SAR
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">المتبقي الجديد · New Remaining</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {Math.max(0, Number(draft.price || 0) - (draft.status === 'unpaid' ? 0 : Number(draft.partialPaid || 0))).toFixed(2)} SAR
+                </span>
+              </div>
+              {activeReceiptsCount > 0 && (
+                <div className="flex justify-between pt-1 border-t border-gray-200 dark:border-slate-700">
+                  <span className="text-gray-500">إيصالات سيتم رفضها · Receipts Rejected</span>
+                  <span className="font-mono font-bold text-red-600 dark:text-red-400">{activeReceiptsCount}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="confirm-reversal-reason" className="text-xs font-bold text-gray-600 dark:text-gray-300">
+                السبب (يُسجل في سجل التدقيق) · Reason (recorded in audit log)
+              </label>
+              <input
+                id="confirm-reversal-reason"
+                type="text"
+                value={reversalReason}
+                onChange={(e) => setReversalReason(e.target.value)}
+                placeholder="إيصال سداد غير صحيح / Incorrect payment receipt"
+                className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500/40"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={Boolean(saving)}
+                onClick={() => setReversalConfirmOpen(false)}
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-50"
+              >
+                إلغاء · Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(saving)}
+                data-testid="confirm-payment-reversal-btn"
+                onClick={handleConfirmReversalSave}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center gap-1.5 shadow-md disabled:opacity-50"
+              >
+                {saving && <div className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />}
+                تأكيد عكس السداد · Confirm Reversal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

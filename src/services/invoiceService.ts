@@ -159,7 +159,51 @@ export const invoiceService = {
       `/invoices/${id}`,
       railwayPayload
     );
-    return mapRailwayToCloudflare(result);
+    const raw = result?.data !== undefined && result?.success ? result.data : result;
+    return mapRailwayToCloudflare(raw);
+  },
+
+  async reversePayment(
+    id: string | number,
+    opts: { reason?: string; reject_receipts?: boolean; confirm_reversal?: boolean } = {}
+  ): Promise<{
+    invoice: Invoice;
+    reversedPaymentsCount: number;
+    rejectedReceiptsCount: number;
+    alreadyUnpaid: boolean;
+  }> {
+    const result = await unifiedService.post<Record<string, unknown>>(`/invoices/${encodeURIComponent(String(id))}/reverse-payment`, {
+      reason: opts.reason,
+      reject_receipts: opts.reject_receipts ?? true,
+      confirm_reversal: opts.confirm_reversal ?? true,
+    });
+    const errObj = result?.error as { message?: string } | undefined;
+    if (errObj) {
+      throw new Error(errObj.message || String(result?.message || '') || 'فشل عكس السداد');
+    }
+    const payload = (result?.data !== undefined && result?.success ? result.data : result) as Record<string, unknown>;
+    return {
+      invoice: mapRailwayToCloudflare(payload.invoice),
+      reversedPaymentsCount: Number(payload.reversedPaymentsCount || 0),
+      rejectedReceiptsCount: Number(payload.rejectedReceiptsCount || 0),
+      alreadyUnpaid: Boolean(payload.alreadyUnpaid),
+    };
+  },
+
+  async rejectTransferReceipt(
+    invoiceId: string | number,
+    receiptId: number,
+    reason?: string
+  ): Promise<InvoiceReceipt> {
+    const result = await unifiedService.post<Record<string, unknown>>(
+      `/invoices/${encodeURIComponent(String(invoiceId))}/transfer-receipts/${receiptId}/reject`,
+      { reason }
+    );
+    const errObj = result?.error as { message?: string } | undefined;
+    if (errObj) {
+      throw new Error(errObj.message || String(result?.message || '') || 'فشل رفض الإيصال');
+    }
+    return (result?.success ? result.data : result) as InvoiceReceipt;
   },
 
   async deleteInvoice(id: string): Promise<any> {
@@ -266,7 +310,9 @@ function mapToRailway(inv: Partial<Invoice>): any {
     total: i.price || i.total,
     dhl_cost: i.dhl_cost || i.dhlCost || 0,
     status: i.status,
-    paid_amount: Number(i.partialPaid || i.partial_paid || i.paid_amount || 0),
+    paid_amount: i.status === 'unpaid' || i.status === 'returned'
+      ? 0
+      : Number(i.partialPaid || i.partial_paid || i.paid_amount || 0),
     invoice_date: normalizeDate(i.date || i.invoice_date),
     items: Array.isArray(i.items)
       ? i.items.map((it: any) => ({
@@ -287,6 +333,9 @@ function mapToRailway(inv: Partial<Invoice>): any {
     // Sent only when the form carries them (undefined = leave as is, null = clear).
     daily_report_value: i.daily_report_value,
     daily_report_weight: i.daily_report_weight,
+    ...(i.confirm_reversal !== undefined ? { confirm_reversal: i.confirm_reversal } : {}),
+    ...(i.reversal_reason !== undefined ? { reversal_reason: i.reversal_reason } : {}),
+    ...(i.reject_receipts !== undefined ? { reject_receipts: i.reject_receipts } : {}),
   };
 }
 

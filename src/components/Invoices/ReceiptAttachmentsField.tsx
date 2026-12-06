@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, Trash2, Loader2, X } from 'lucide-react'
+import { ImagePlus, Trash2, Loader2, X, ShieldAlert, Ban } from 'lucide-react'
 import type { InvoiceReceipt } from '../../utils/models'
 import { invoiceService } from '../../services/invoiceService'
 
@@ -22,6 +22,7 @@ type Props = {
   pendingFiles: File[]
   onPendingFilesChange: (next: File[]) => void
   disabled?: boolean
+  canReject?: boolean
 }
 
 function isImageUrl(url: string) {
@@ -35,11 +36,16 @@ export function ReceiptAttachmentsField({
   pendingFiles,
   onPendingFilesChange,
   disabled,
+  canReject = false,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [rejectingId, setRejectingId] = useState<number | null>(null)
   const [pickError, setPickError] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState<string | null>(null)
+
+  const activeReceipts = existing.filter((r) => r.status !== 'rejected')
+  const rejectedReceipts = existing.filter((r) => r.status === 'rejected')
 
   // Object URLs derived from pendingFiles — recomputed whenever the file
   // list itself changes, and always revoked on cleanup to avoid leaks.
@@ -53,7 +59,7 @@ export function ReceiptAttachmentsField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingFiles])
 
-  const totalCount = existing.length + pendingFiles.length
+  const totalCount = activeReceipts.length + pendingFiles.length
 
   const handlePick = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
@@ -92,15 +98,30 @@ export function ReceiptAttachmentsField({
     }
   }
 
+  const rejectExisting = async (receipt: InvoiceReceipt) => {
+    if (!invoiceId || !canReject) return
+    const reason = window.prompt('سبب رفض الإيصال (Receipt rejection reason):', 'إيصال سداد غير صحيح')
+    if (reason === null) return
+    setRejectingId(receipt.id)
+    try {
+      const updated = await invoiceService.rejectTransferReceipt(invoiceId, receipt.id, reason)
+      onExistingChange(existing.map((r) => (r.id === receipt.id ? { ...r, ...updated, status: 'rejected' } : r)))
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : 'فشل رفض الإيصال')
+    } finally {
+      setRejectingId(null)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-2 sm:col-span-2 mt-1">
       <label className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
         <ImagePlus size={14} /> إرفاق سند التحويل البنكي
       </label>
 
-      {(existing.length > 0 || pendingFiles.length > 0) && (
+      {(activeReceipts.length > 0 || pendingFiles.length > 0) && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {existing.map((r) => (
+          {activeReceipts.map((r) => (
             <div key={`existing-${r.id}`} className="relative group">
               {isImageUrl(r.data_url) ? (
                 <img
@@ -119,15 +140,37 @@ export function ReceiptAttachmentsField({
                   ملف PDF
                 </a>
               )}
-              <button
-                type="button"
-                disabled={disabled || deletingId === r.id}
-                className="absolute top-1.5 left-1.5 p-1.5 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-lg hover:bg-red-600 disabled:opacity-50"
-                onClick={() => removeExisting(r)}
-                title="حذف الصورة"
-              >
-                {deletingId === r.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-              </button>
+              {r.status && (
+                <span className={`absolute bottom-1 right-1 px-1.5 py-0.5 text-[9px] font-bold rounded-md ${
+                  r.status === 'approved'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-amber-500 text-white'
+                }`}>
+                  {r.status === 'approved' ? 'معتمد' : 'قيد المراجعة'}
+                </span>
+              )}
+              <div className="absolute top-1.5 left-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                {canReject && invoiceId && (
+                  <button
+                    type="button"
+                    disabled={disabled || rejectingId === r.id || deletingId === r.id}
+                    className="p-1.5 bg-amber-600 text-white rounded-full shadow-lg hover:bg-amber-700 disabled:opacity-50"
+                    onClick={() => void rejectExisting(r)}
+                    title="رفض الإيصال"
+                  >
+                    {rejectingId === r.id ? <Loader2 size={14} className="animate-spin" /> : <Ban size={14} />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={disabled || deletingId === r.id || rejectingId === r.id}
+                  className="p-1.5 bg-red-500 text-white rounded-full shadow-lg hover:bg-red-600 disabled:opacity-50"
+                  onClick={() => void removeExisting(r)}
+                  title="حذف الصورة"
+                >
+                  {deletingId === r.id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                </button>
+              </div>
             </div>
           ))}
 
@@ -179,6 +222,23 @@ export function ReceiptAttachmentsField({
 
       {pickError && (
         <p className="text-[11px] font-bold text-red-500 dark:text-red-400">{pickError}</p>
+      )}
+
+      {rejectedReceipts.length > 0 && (
+        <div className="mt-2 rounded-xl border border-red-200 dark:border-red-800/30 bg-red-50/70 dark:bg-red-900/10 p-3 space-y-2" data-testid="rejected-receipts-list">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-700 dark:text-red-400">
+            <ShieldAlert size={14} />
+            <span>إيصالات مرفوضة / غير صالحة ({rejectedReceipts.length}) · Rejected / Invalid Receipts</span>
+          </div>
+          <div className="space-y-1.5">
+            {rejectedReceipts.map((r) => (
+              <div key={`rejected-${r.id}`} className="flex items-center justify-between gap-2 text-[11px] bg-white/80 dark:bg-slate-900/60 px-2.5 py-1.5 rounded-lg border border-red-100 dark:border-red-900/30">
+                <span className="font-bold text-red-600 dark:text-red-400">#{r.id} — مرفوض / Rejected</span>
+                <span className="text-gray-600 dark:text-gray-300 truncate flex-1">{r.rejection_reason || 'لا يُعتد به كإثبات سداد'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       <input

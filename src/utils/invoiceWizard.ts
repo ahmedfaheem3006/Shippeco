@@ -40,6 +40,8 @@ export type InvoiceDraftInput = {
   receiverCountry: string
   transferReceiptUrl: string
   items?: InvoiceItem[]
+  confirmReversal?: boolean
+  reversalReason?: string
 }
 
 export function createNewInvoiceDraftInput(todayIso: string): InvoiceDraftInput {
@@ -103,7 +105,12 @@ export function toInvoiceFromDraft(
 ): Invoice {
   const price = toNumberOrUndefined(draft.price) ?? 0
   const dhlCost = toNumberOrUndefined(draft.dhlCost)
-  const partialPaid = toNumberOrUndefined(draft.partialPaid)
+  const partialPaid =
+    draft.status === 'unpaid' || draft.status === 'returned'
+      ? 0
+      : draft.status === 'paid'
+        ? price
+        : toNumberOrUndefined(draft.partialPaid)
   const weight = draft.weight ? draft.weight : undefined
 
   const shipperName = draft.shipperSameAsClient ? draft.client : draft.shipperName
@@ -157,6 +164,8 @@ export function toInvoiceFromDraft(
     collection_category: draft.collection_category || undefined,
     isDraft: Boolean(options.forceDraft || !draft.client || !draft.phone),
     items: draft.items,
+    ...(draft.confirmReversal ? { confirm_reversal: true } : {}),
+    ...(draft.reversalReason ? { reversal_reason: draft.reversalReason } : {}),
   }
 }
 

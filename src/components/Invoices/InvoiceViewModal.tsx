@@ -9,7 +9,7 @@ import {
   Edit3, Trash2, Plus, Calendar, Hash, CreditCard,
   ArrowUpRight, ArrowDownRight, User, MapPin, Box, Scale,
   Loader2, CreditCard as PaymobIcon, Copy, Check,
-  ExternalLink, Link
+  ExternalLink, Link, ShieldAlert
 } from 'lucide-react'
 import { createPaymentLink } from '../../services/paymobService'
 import { createPortal } from 'react-dom'
@@ -87,7 +87,7 @@ function StatusBadge({ status }: { status: Invoice['status'] }) {
   return <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/30"><Circle size={14} /> بانتظار الدفع</span>
 }
 
-export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, onCollect, onDelete }: Props) {
+export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, onCollect, onDelete, onRefresh }: Props) {
   const [loadingFull, setLoadingFull] = useState(false)
   const [fullInvoice, setFullInvoice] = useState<Invoice | null>(null)
   const [receipts, setReceipts] = useState<InvoiceReceipt[]>([])
@@ -95,10 +95,13 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
   const [creatingLink, setCreatingLink] = useState(false)
   const [copied] = useState(false)
   const [localToast, setLocalToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
-  
+  const [reverseModalOpen, setReverseModalOpen] = useState(false)
+  const [reverseReason, setReverseReason] = useState('')
+  const [reversing, setReversing] = useState(false)
 
   const user = useAuthStore(s => s.user)
   const isAdmin = user?.role === 'admin'
+  const canReversePayment = user?.role === 'admin' || user?.role === 'accountant'
   const invoiceTemplate = useSettingsStore(s => s.invoiceTemplate)
   const pdf = useInvoicePdfDownload()
   const [copyingMessage, setCopyingMessage] = useState<'payment' | 'shipment' | null>(null)
@@ -272,6 +275,41 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
   // legacy empty functions to replace the old ones
   const handlePaymob = async () => openPaymobForm('open')
   const handleCopyLink = async () => openPaymobForm('copy')
+
+  const activeReceipts = useMemo(() => receipts.filter((r) => r.status !== 'rejected'), [receipts])
+  const rejectedReceipts = useMemo(() => receipts.filter((r) => r.status === 'rejected'), [receipts])
+
+  const handleReverseToUnpaid = async () => {
+    if (!displayInv || reversing || !canReversePayment) return
+    setReversing(true)
+    try {
+      const res = await invoiceService.reversePayment(displayInv.id, {
+        reason: reverseReason.trim() || 'إيصال سداد غير صحيح — إرجاع الفاتورة إلى غير مدفوعة',
+        reject_receipts: true,
+        confirm_reversal: true,
+      })
+      setFullInvoice(res.invoice)
+      const freshReceipts = await invoiceService.getTransferReceipts(displayInv.id).catch(() => [])
+      setReceipts(freshReceipts)
+      setReverseModalOpen(false)
+      setReverseReason('')
+      onRefresh?.()
+      setLocalToast({
+        type: 'success',
+        message: 'تم عكس السداد وإرجاع الفاتورة إلى غير مدفوعة بنجاح · Invoice reverted to unpaid',
+      })
+      setTimeout(() => setLocalToast(null), 5000)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined
+      setLocalToast({
+        type: 'error',
+        message: msg || 'فشل عكس السداد · Failed to reverse payment',
+      })
+      setTimeout(() => setLocalToast(null), 5000)
+    } finally {
+      setReversing(false)
+    }
+  }
 
   const items = useMemo(() => (displayInv ? getInvItems(displayInv) : []), [displayInv])
   const total = useMemo(() => {
@@ -574,17 +612,17 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           {/* ─── بريد تأكيد الدفع للعميل (admin/accountant) ─── */}
           <InvoiceEmailStatus invoiceId={displayInv.id} />
 
-          {/* ─── سند التحويل البنكي (قد يكون أكثر من صورة) ─── */}
-          {receipts.length > 0 && (
+          {/* ─── سند التحويل البنكي (المعتمدة / قيد المراجعة فقط) ─── */}
+          {activeReceipts.length > 0 && (
             <div style={{ marginTop: 8 }} className="bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-200 dark:border-emerald-800/20 rounded-xl overflow-hidden">
               <div className="px-4 py-2.5 border-b border-emerald-100 dark:border-emerald-800/20 flex items-center gap-2">
                 <CreditCard size={14} className="text-emerald-500" />
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                  سند التحويل البنكي {receipts.length > 1 ? `(${receipts.length} صور)` : ''}
+                  سند التحويل البنكي {activeReceipts.length > 1 ? `(${activeReceipts.length} صور)` : ''}
                 </span>
               </div>
               <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {receipts.map((r) => {
+                {activeReceipts.map((r) => {
                   const isImage = r.data_url.startsWith('data:image') || /\.(png|jpe?g|gif|webp)$/i.test(r.data_url)
                   return isImage ? (
                     <img
@@ -606,6 +644,46 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
                     </a>
                   )
                 })}
+              </div>
+            </div>
+          )}
+
+          {rejectedReceipts.length > 0 && (
+            <div style={{ marginTop: 8 }} className="bg-red-50/70 dark:bg-red-900/10 border border-red-200 dark:border-red-800/30 rounded-xl p-3 space-y-1.5" data-testid="view-rejected-receipts">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-400">
+                <ShieldAlert size={14} />
+                <span>إيصالات مرفوضة / غير صالحة ({rejectedReceipts.length}) · Rejected / Invalid Receipts</span>
+              </div>
+              {rejectedReceipts.map((r) => (
+                <div key={r.id} className="text-[11px] text-red-700 dark:text-red-300 bg-white/80 dark:bg-slate-900/60 rounded-lg px-2.5 py-1.5 border border-red-100 dark:border-red-900/30 flex justify-between gap-2">
+                  <span className="font-bold">#{r.id} — مرفوض</span>
+                  <span className="truncate text-gray-600 dark:text-gray-300">{r.rejection_reason || 'لا يُعتد به كإثبات سداد'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {Array.isArray(displayInv.payments) && displayInv.payments.length > 0 && (
+            <div style={{ marginTop: 8 }} className="bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700 rounded-xl p-3 space-y-1.5" data-testid="view-payment-history">
+              <div className="text-xs font-bold text-gray-700 dark:text-gray-300">سجل حركات الدفع · Payment Transactions</div>
+              <div className="space-y-1">
+                {displayInv.payments.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded-lg border border-gray-100 dark:border-slate-700">
+                    <span className={`font-mono font-bold ${Number(p.amount) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                      {Number(p.amount).toFixed(2)} SAR
+                    </span>
+                    <span className="text-gray-500 truncate flex-1">{p.reversal_reason || p.notes || p.payment_method || '—'}</span>
+                    <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                      p.status === 'reversed'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'
+                        : p.status === 'reversal'
+                          ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                          : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
+                    }`}>
+                      {p.status === 'reversed' ? 'معكوس · Reversed' : p.status === 'reversal' ? 'قيد عكسي · Reversal' : 'مسجّل · Posted'}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -727,6 +805,17 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           <button type="button" className={styles.btnPrimary} onClick={onEdit}>
             <Edit3 size={14} style={{ display: 'inline', marginLeft: 4 }} /> {displayInv.isDraft ? 'إكمال' : 'تعديل'}
           </button>
+          {canReversePayment && (displayInv.status === 'paid' || displayInv.status === 'partial') && (
+            <button
+              type="button"
+              data-testid="view-reverse-payment-btn"
+              onClick={() => setReverseModalOpen(true)}
+              disabled={reversing}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/20 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40 font-bold text-xs transition-all disabled:opacity-50"
+            >
+              <RotateCcw size={14} /> إرجاع لغير مدفوعة
+            </button>
+          )}
           
           <button 
             type="button" 
@@ -798,6 +887,59 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           </button>
         </div>
       </div>
+
+      {reverseModalOpen && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="alertdialog" aria-modal="true" data-testid="view-reverse-confirm-dialog">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-2xl shadow-2xl border border-amber-200 dark:border-amber-800/40 p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 shrink-0">
+                <RotateCcw size={20} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-black text-gray-900 dark:text-white">
+                  تأكيد إرجاع الفاتورة إلى غير مدفوعة · Revert to Unpaid
+                </h3>
+                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                  سيصبح المدفوع 0.00 ر.س والمتبقي {total.toFixed(2)} ر.س، مع رفض الإيصالات النشطة ({activeReceipts.length}) وعكس حركات الدفع المسجلة وتحديث التقارير ورصيد العميل.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="view-reverse-reason" className="text-xs font-bold text-gray-600 dark:text-gray-300">
+                السبب · Reason
+              </label>
+              <input
+                id="view-reverse-reason"
+                type="text"
+                value={reverseReason}
+                onChange={(e) => setReverseReason(e.target.value)}
+                placeholder="إيصال سداد غير صحيح / Incorrect payment receipt"
+                className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500/40"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reversing}
+                onClick={() => setReverseModalOpen(false)}
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-50"
+              >
+                إلغاء · Cancel
+              </button>
+              <button
+                type="button"
+                disabled={reversing}
+                data-testid="view-confirm-reverse-btn"
+                onClick={() => void handleReverseToUnpaid()}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center gap-1.5 shadow-md disabled:opacity-50"
+              >
+                {reversing && <Loader2 size={14} className="animate-spin" />}
+                تأكيد الإرجاع · Confirm Revert
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   , document.body)
 }

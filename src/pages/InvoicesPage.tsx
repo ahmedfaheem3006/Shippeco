@@ -96,6 +96,7 @@ export function InvoicesPage() {
   const location = useLocation()
 
   const storeInvoices = useInvoicesStore((s) => s.invoices)
+  const upsertInvoice = useInvoicesStore((s) => s.upsertInvoice)
   const user = useAuthStore((s) => s.user)
   const invoiceTemplate = useSettingsStore((s) => s.invoiceTemplate)
   const pdf = useInvoicePdfDownload()
@@ -485,16 +486,13 @@ export function InvoicesPage() {
     setToast({ type, message })
     toastTimerRef.current = setTimeout(() => {
       setToast(null)
-      if (type === 'success') window.location.reload()
-    }, 15000)
+    }, 8000)
   }, [])
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-    const wasSuccess = toast?.type === 'success'
     setToast(null)
-    if (wasSuccess) window.location.reload()
-  }, [toast])
+  }, [])
 
   // ══════════════════════════════════════════
   // WIZARD SAVE — Update sends only clean DB fields
@@ -507,17 +505,18 @@ export function InvoicesPage() {
       setMutating(true)
       try {
         let savedInvoiceId = editingInvoiceId ? String(editingInvoiceId) : ''
+        let savedInvoice: Invoice | null = null
 
         if (editingInvoiceId) {
           const next = toInvoiceFromDraft(id, draft, { forceDraft: options.asDraft })
           console.log(`[Invoices] Updating #${id}:`, next)
-          await invoiceService.updateInvoice(id, next)
+          savedInvoice = await invoiceService.updateInvoice(id, next)
           savedInvoiceId = id
           console.log(`[Invoices] ✅ Updated invoice #${id}`)
         } else {
           const next = toInvoiceFromDraft(id, draft, { forceDraft: options.asDraft })
-          const created = await invoiceService.createInvoice(next)
-          savedInvoiceId = String((created as any)?.id || id)
+          savedInvoice = await invoiceService.createInvoice(next)
+          savedInvoiceId = String((savedInvoice as any)?.id || id)
           console.log(`[Invoices] ✅ Created new invoice`)
         }
 
@@ -542,13 +541,20 @@ export function InvoicesPage() {
           }
         }
 
+        if (savedInvoice) {
+          upsertInvoice(savedInvoice)
+          if (openedInvoice && String(openedInvoice.id) === savedInvoiceId) {
+            setOpenedInvoice(savedInvoice)
+          }
+        }
+
         setWizardOpen(false)
         setEditingInvoiceId(null)
         setWizardInitialDraft(undefined)
         setWizardTitle(undefined)
-        // Auto-refresh the invoices list to show updates
+        // Auto-refresh the invoices list to show updates without a hard page reload
         await syncFromDb(false)
-        showToast('success', editingInvoiceId ? `✅ تم تحديث الفاتورة #${id} بنجاح` : '✅ تم إنشاء الفاتورة بنجاح')
+        showToast('success', editingInvoiceId ? `✅ تم تحديث الفاتورة #${savedInvoice?.invoice_number || id} بنجاح` : '✅ تم إنشاء الفاتورة بنجاح')
       } catch (e: any) {
         console.error('[Invoices] ❌ Save failed:', e)
         showToast('error', e?.message || 'فشل في حفظ الفاتورة')

@@ -237,10 +237,10 @@ function generateReceiptHtml(inv: Invoice): string {
   // Prefer the new multi-receipt array; fall back to the old single-field
   // shape so any invoice object that still only carries a legacy field
   // (e.g. cached client-side data from before this change) keeps working.
-  const receipts = (inv as any).transferReceipts as { data_url: string }[] | undefined
+  const receipts = (inv as any).transferReceipts as { data_url: string; status?: string }[] | undefined
   let images: string[] = []
   if (Array.isArray(receipts) && receipts.length > 0) {
-    images = receipts.map((r) => r.data_url).filter(Boolean)
+    images = receipts.filter((r) => r.status !== 'rejected').map((r) => r.data_url).filter(Boolean)
   } else {
     const b64 = (inv as any).transferReceiptBase64;
     const receiptUrl = (inv as any).transfer_receipt_url || (inv as any).transferReceiptUrl;
@@ -475,8 +475,9 @@ async function loadInvoiceForPdf(inv: Invoice): Promise<Invoice> {
     }),
   ])
   const out = { ...full } as Invoice
-  if (receipts && receipts.length > 0) {
-    ;(out as any).transferReceipts = receipts
+  const activeReceipts = (receipts || []).filter((r) => r.status !== 'rejected')
+  if (activeReceipts.length > 0) {
+    ;(out as any).transferReceipts = activeReceipts
   } else {
     await attachLegacyReceipt(out)
   }
@@ -852,7 +853,7 @@ export async function preloadInvoiceReceipt(inv: Invoice) {
   if (inv.id) {
     try {
       const { invoiceService } = await import('../services/invoiceService')
-      const receipts = await invoiceService.getTransferReceipts(inv.id)
+      const receipts = (await invoiceService.getTransferReceipts(inv.id)).filter((r) => r.status !== 'rejected')
       if (receipts.length > 0) {
         ;(inv as any).transferReceipts = receipts
         return

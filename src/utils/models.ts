@@ -25,6 +25,8 @@ export type InvoiceItem = {
   price: number
 }
 
+export type InvoiceReceiptStatus = 'pending' | 'approved' | 'rejected'
+
 /** One bank-transfer-receipt image attached to an invoice — see
  *  Backend `invoice_transfer_receipts` table / GET|POST|DELETE
  *  /invoices/:id/transfer-receipts. */
@@ -36,7 +38,27 @@ export type InvoiceReceipt = {
   size_bytes?: number | null
   uploaded_by?: number | null
   uploaded_by_name?: string | null
+  status?: InvoiceReceiptStatus
+  reviewed_by?: number | null
+  reviewed_by_name?: string | null
+  reviewed_at?: string | null
+  rejection_reason?: string | null
   created_at: string
+}
+
+export type InvoicePaymentRecord = {
+  id: number
+  invoice_id?: number
+  amount: number | string
+  payment_method?: string | null
+  payment_date?: string | null
+  reference?: string | null
+  notes?: string | null
+  status?: 'posted' | 'reversed' | 'reversal'
+  reversal_of_payment_id?: number | null
+  reversed_at?: string | null
+  reversal_reason?: string | null
+  created_at?: string
 }
 
 export type Invoice = {
@@ -139,6 +161,12 @@ export type Invoice = {
   profit_status?: 'profit' | 'loss' | 'break_even' | 'no_cost' | 'returned'
   net_profit?: number | null
   margin_pct?: number | null
+
+  // ═══ سجل المدفوعات وعكس السداد ═══
+  payments?: InvoicePaymentRecord[]
+  confirm_reversal?: boolean
+  reversal_reason?: string
+  reject_receipts?: boolean
 }
 
 export type PlatformSettings = {

@@ -35,4 +35,21 @@ describe('invoiceWizard helpers', () => {
     const inv = toInvoiceFromDraft('1', draft, { forceDraft: true })
     expect(inv.isDraft).toBe(true)
   })
+
+  it('resets partialPaid to 0 when status is changed to unpaid and forwards reversal metadata', () => {
+    const draft = createNewInvoiceDraftInput('2026-03-16')
+    draft.client = 'عميل'
+    draft.phone = '0551234567'
+    draft.price = '500'
+    draft.partialPaid = '500'
+    draft.status = 'unpaid'
+    draft.confirmReversal = true
+    draft.reversalReason = 'إيصال خاطئ'
+
+    const inv = toInvoiceFromDraft('3661', draft)
+    expect(inv.status).toBe('unpaid')
+    expect(inv.partialPaid).toBe(0)
+    expect(inv.confirm_reversal).toBe(true)
+    expect(inv.reversal_reason).toBe('إيصال خاطئ')
+  })
 })
