@@ -68,3 +68,22 @@ export function netProfitOf(inv: Invoice): number | null {
 
 export const fmtSigned = (n: number) =>
   (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * The ONE profit formula set (same as the Backend's utils/invoiceProfit.ts):
+ *   profit = revenue − cost
+ *   margin = profit ÷ revenue × 100   (1,000 / 800 → 20 %)
+ *   markup = profit ÷ cost × 100      (1,000 / 800 → 25 %)
+ * null where the divisor is 0 — never Infinity / NaN.
+ */
+export function profitMetrics(revenue: number, cost: number): { profit: number; marginPct: number | null; markupPct: number | null } {
+  const r = Number(revenue) || 0
+  const c = Number(cost) || 0
+  return {
+    profit: round2(r - c),
+    marginPct: r > 0 ? round2(((r - c) * 100) / r) : null,
+    markupPct: c > 0 ? round2(((r - c) * 100) / c) : null,
+  }
+}

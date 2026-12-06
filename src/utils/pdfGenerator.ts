@@ -827,7 +827,12 @@ export async function shareInvoiceWhatsApp(inv: Invoice, tmpl: InvoiceTemplate) 
 // ═══ Helper: Preload Receipt Image as Base64 ═══
 async function fetchImageAsBase64(url: string): Promise<string> {
   try {
-    const res = await fetch(url)
+    // uploaded receipts are private (Backend /uploads needs an approved user): the token goes
+    // to OUR API only — never to another host
+    const ours = url.startsWith(env.apiUrl) || url.startsWith(env.apiUrl.replace(/\/api\/?$/, ''))
+    const { useAuthStore } = await import('../hooks/useAuthStore')
+    const token = ours ? useAuthStore.getState().token : null
+    const res = await fetch(url, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
     if (!res.ok) return ''
     const blob = await res.blob()
     return new Promise((resolve) => {

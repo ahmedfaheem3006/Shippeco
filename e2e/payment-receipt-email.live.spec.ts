@@ -19,7 +19,7 @@ import { expect, test, type Browser } from '@playwright/test'
 
 const API = process.env.E2E_LIVE_API || ''
 const INBOX = process.env.E2E_SMTP_INBOX || ''
-const HMAC = process.env.E2E_HMAC_SECRET || 'e2e-hmac-secret'
+const HMAC = process.env.E2E_HMAC_SECRET || 'e2e-hmac-secret' // secret-scan:allow — localhost-only test signing value
 const ADMIN = { email: process.env.E2E_ADMIN_EMAIL || '', password: process.env.E2E_ADMIN_PASSWORD || '' }
 
 test.skip(!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(API) || !ADMIN.email || !INBOX, 'live e2e: local API, admin credentials and SMTP capture inbox required')

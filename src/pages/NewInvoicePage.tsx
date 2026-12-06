@@ -570,7 +570,7 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
 
               <div className={styles.rangeGroup}>
                 <div className={styles.rangeHeader}>
-                  <span>هامش الربح التشغيلي</span>
+                  <span>نسبة الربح على التكلفة (Markup)</span>
                   <span className={styles.rangeValue}>{calcMarginPct}%</span>
                 </div>
                 <input type="range" className={styles.rangeInput} min={0} max={100} value={calcMarginPct} onChange={(e) => setCalcMarginPct(Number(e.target.value))} />

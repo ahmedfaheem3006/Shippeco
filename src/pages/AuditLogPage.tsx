@@ -165,13 +165,6 @@ export function AuditLogPage() {
           >
             <RefreshCw size={18} className={aud.loading ? 'animate-spin text-indigo-500' : ''} />
           </button>
-          <button
-            className="flex-none flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl border border-red-200 dark:border-red-800/30 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 transition disabled:opacity-50"
-            onClick={() => { if (confirm('هل أنت متأكد من مسح كل السجلات؟')) void aud.clear() }}
-            disabled={aud.saving || aud.loading}
-          >
-            <Trash2 size={16} /> <span className="hidden sm:inline">مسح</span>
-          </button>
         </div>
       </div>
 

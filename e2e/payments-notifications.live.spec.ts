@@ -15,7 +15,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
  */
 
 const API = process.env.E2E_LIVE_API || ''
-const HMAC = process.env.E2E_HMAC_SECRET || 'e2e-hmac-secret'
+const HMAC = process.env.E2E_HMAC_SECRET || 'e2e-hmac-secret' // secret-scan:allow — localhost-only test signing value
 const INTEGRATION = Number(process.env.E2E_INTEGRATION_ID || 111)
 const ADMIN = { email: process.env.E2E_ADMIN_EMAIL || '', password: process.env.E2E_ADMIN_PASSWORD || '' }
 

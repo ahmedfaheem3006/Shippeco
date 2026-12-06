@@ -8,6 +8,7 @@ import { canSupport } from '../../utils/support'
 import { canShipment } from '../../utils/dhlShipmentPermissions'
 import shippecLogo from '../../assets/shippec.jpeg'
 import { useAuthStore } from '../../hooks/useAuthStore'
+import { canViewAuditLog } from '../../utils/auditLog'
 import { useNavBadges } from '../../hooks/useNavBadges'
 import { NavBadge } from './NavBadge'
 
@@ -125,9 +126,11 @@ export function Sidebar({ onNavigate }: Props) {
         <button className={navItemClass('/profit-report')} onClick={() => go('/profit-report')}>
           <TrendingUp size={20} /> تقرير الربحية
         </button>
-        <button className={navItemClass('/audit-log')} onClick={() => go('/audit-log')}>
-          <ClipboardList size={20} /> سجل العمليات
-        </button>
+        {canViewAuditLog(user?.role) && (
+          <button className={navItemClass('/audit-log')} onClick={() => go('/audit-log')}>
+            <ClipboardList size={20} /> سجل العمليات
+          </button>
+        )}
         <button className={navItemClass('/invoice-template')} onClick={() => go('/invoice-template')}>
           <FileCode size={20} /> قالب الفاتورة
         </button>

@@ -1,3 +1,4 @@
+import { profitMetrics } from '../utils/invoiceProfit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../utils/apiClient'
 import {
@@ -83,6 +84,7 @@ async function fetchProfitData(params: {
   let totalRevenue = 0, totalCost = 0, totalProfit = 0
   let countedCount = 0, uncountedCount = 0, losingCount = 0
   const margins: number[] = []
+  let countedRevenueSum = 0
 
   const monthMap = new Map<string, { revenue: number; cost: number; profit: number; count: number }>()
   const clientMap = new Map<string, { client: string; count: number; revenue: number; cost: number; profit: number; hasCostCount: number }>()
@@ -99,7 +101,8 @@ async function fetchProfitData(params: {
       totalCost += cost
       totalProfit += price - cost
       countedCount++
-      if (cost > 0) margins.push(((price - cost) / cost) * 100)
+      if (cost > 0 && price > 0) margins.push(profitMetrics(price, cost).marginPct!)
+      if (cost > 0) countedRevenueSum += price
       if (price < cost) losingCount++
     } else {
       uncountedCount++
@@ -134,7 +137,8 @@ async function fetchProfitData(params: {
     }
   })
 
-  const avgMarginPct = margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : 0
+  // weighted: Σ profit ÷ Σ revenue of the invoices that have a cost (profit margin, not markup)
+  const avgMarginPct = countedRevenueSum > 0 ? profitMetrics(countedRevenueSum, countedRevenueSum - totalProfit).marginPct ?? 0 : 0
 
   return {
     summary: {
@@ -157,7 +161,7 @@ async function fetchProfitData(params: {
     clientRows: [...clientMap.values()]
       .map((r) => ({
         ...r,
-        marginPct: r.hasCostCount > 0 && r.cost > 0 ? (r.profit / r.cost) * 100 : null,
+        marginPct: r.hasCostCount > 0 && r.cost > 0 ? profitMetrics(r.cost + r.profit, r.cost).marginPct : null,
       }))
       .sort((a, b) => b.revenue - a.revenue),
     pagination: paginationInfo,
@@ -242,7 +246,7 @@ export function useProfitReportPage() {
               const cost = Number(inv.dhlCost) || 0
               const hasCost = cost > 0
               const profit = hasCost ? price - cost : null
-              const marginPct = hasCost && cost > 0 ? (profit! / cost) * 100 : null
+              const marginPct = hasCost ? profitMetrics(price, cost).marginPct : null
               return {
                 id: String(inv.id || ''),
                 invoiceNumber: inv.invoiceNumber || String(inv.id || ''),
@@ -308,7 +312,7 @@ export function useProfitReportPage() {
             return [...map.values()]
               .map((r) => ({
                 ...r,
-                marginPct: r.cost > 0 ? (r.profit / r.cost) * 100 : null,
+                marginPct: r.cost > 0 ? profitMetrics(r.cost + r.profit, r.cost).marginPct : null,
               }))
               .sort((a, b) => b.month.localeCompare(a.month))
           }

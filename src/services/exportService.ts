@@ -34,6 +34,46 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
+/** Retries of a rate-limited (429) export request — GET only: nothing is ever created twice. */
+export const EXPORT_MAX_RETRIES = 3
+const BASE_DELAY_MS = 1000
+const MAX_DELAY_MS = 15000
+
+/** Wait before retry n (0-based): the server's Retry-After when given, else exponential backoff with jitter. */
+export function retryDelayMs(retryAfter: string | null, attempt: number, random: () => number = Math.random): number {
+  if (retryAfter) {
+    const secs = Number(retryAfter)
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, MAX_DELAY_MS * 4)
+    const at = Date.parse(retryAfter)
+    if (Number.isFinite(at)) return Math.min(Math.max(0, at - Date.now()), MAX_DELAY_MS * 4)
+  }
+  const exp = Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_DELAY_MS)
+  return Math.round(exp / 2 + random() * (exp / 2))
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+    const t = setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+  })
+}
+
+/**
+ * GET with bounded retries on 429 only (the server's per-user export lock or the
+ * API rate limit). Other errors return at once; after the last retry the 429 is
+ * returned so the caller shows a clear message. Never used for POST.
+ */
+export async function fetchExportWithRetry(url: string, init: { headers: Record<string, string>; signal?: AbortSignal }, opts: { maxRetries?: number; wait?: (ms: number, signal?: AbortSignal) => Promise<void> } = {}): Promise<Response> {
+  const max = opts.maxRetries ?? EXPORT_MAX_RETRIES
+  const wait = opts.wait ?? sleep
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { method: 'GET', headers: init.headers, signal: init.signal })
+    if (res.status !== 429 || attempt >= max) return res
+    await wait(retryDelayMs(res.headers.get('Retry-After'), attempt), init.signal)
+  }
+}
+
 async function readError(res: Response): Promise<ExportError> {
   let message = ''
   try {
@@ -43,7 +83,7 @@ async function readError(res: Response): Promise<ExportError> {
   if (!message) {
     if (res.status === 401) message = 'انتهت الجلسة، سجّل الدخول مرة أخرى'
     else if (res.status === 403) message = 'ليست لديك صلاحية لتصدير هذه البيانات'
-    else if (res.status === 429) message = 'يوجد طلب تصدير قيد التنفيذ، انتظر قليلًا ثم حاول مرة أخرى'
+    else if (res.status === 429) message = 'الخادم مشغول بتصدير آخر لحسابك — أعدنا المحاولة عدة مرات دون نجاح؛ انتظر دقيقة ثم حاول مرة أخرى'
     else message = 'تعذّر تجهيز ملف التصدير، حاول مرة أخرى'
   }
   return new ExportError(message, res.status)
@@ -51,7 +91,7 @@ async function readError(res: Response): Promise<ExportError> {
 
 /** How many rows the export would contain (dialog preview). */
 export async function fetchExportCount(endpoint: string, params: ExportParams, signal?: AbortSignal): Promise<number> {
-  const res = await fetch(buildUrl(endpoint, { ...params, count_only: 1 }), { headers: authHeaders(), signal })
+  const res = await fetchExportWithRetry(buildUrl(endpoint, { ...params, count_only: 1 }), { headers: authHeaders(), signal })
   if (!res.ok) throw await readError(res)
   const body = await res.json()
   return Number(body?.data?.count ?? 0)
@@ -77,7 +117,7 @@ export async function downloadExport(
   format: ExportFormat,
   opts: { fallbackName: string; signal?: AbortSignal; onProgress?: (bytes: number) => void },
 ): Promise<{ filename: string; bytes: number }> {
-  const res = await fetch(buildUrl(endpoint, { ...params, format }), { headers: authHeaders(), signal: opts.signal })
+  const res = await fetchExportWithRetry(buildUrl(endpoint, { ...params, format }), { headers: authHeaders(), signal: opts.signal })
   if (!res.ok) throw await readError(res)
 
   const chunks: BlobPart[] = []

@@ -25,7 +25,9 @@
     "test:e2e:slow": "node scripts/playwright-headed-slow.mjs",
     "test:e2e:debug": "node scripts/playwright-headed-slow.mjs --debug",
     "preview": "vite preview",
-    "preview:static": "node scripts/preview-static.mjs"
+    "preview:static": "node scripts/preview-static.mjs",
+    "lint:ratchet": "node scripts/lint-ratchet.mjs .",
+    "secrets:scan": "node scripts/secret-scan.mjs"
   },
   "dependencies": {
     "framer-motion": "^12.38.0",

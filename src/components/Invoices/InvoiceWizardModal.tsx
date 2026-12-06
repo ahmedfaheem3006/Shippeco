@@ -355,7 +355,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                 </div>
 
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
-                   <div className="flex justify-between text-xs font-bold text-gray-500 dark:text-gray-400"><span>هامش الربح التشغيلي</span> <span>{calcMarginPct}%</span></div>
+                   <div className="flex justify-between text-xs font-bold text-gray-500 dark:text-gray-400"><span>نسبة الربح على التكلفة (Markup)</span> <span>{calcMarginPct}%</span></div>
                    <input type="range" className="w-full accent-gold" min={0} max={100} value={calcMarginPct} onChange={(e) => setCalcMarginPct(Number(e.target.value))} />
                 </div>
               </div>

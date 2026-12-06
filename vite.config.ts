@@ -5,7 +5,9 @@ import { loadEnv } from 'vite'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const dbTarget = (env.VITE_DB_URL || 'https://broad-glade-c30a.ibrahim-h-kh.workers.dev').trim()
+  // The legacy Cloudflare /db worker is retired (it carried a Daftra key): the dev
+  // proxy exists only when VITE_DB_URL is set explicitly.
+  const dbTarget = (env.VITE_DB_URL || '').trim()
 
   return {
     base: '/',
@@ -16,13 +18,9 @@ export default defineConfig(({ mode }) => {
       manifest: true,
     },
     server: {
-      proxy: {
-        '/db': {
-          target: dbTarget,
-          changeOrigin: true,
-          secure: true,
-        },
-      },
+      proxy: dbTarget
+        ? { '/db': { target: dbTarget, changeOrigin: true, secure: true } }
+        : undefined,
     },
     test: {
       environment: 'jsdom',

@@ -107,3 +107,6 @@ export function toAuditExportRows(entries: AuditEntry[]) {
   }))
 }
 
+/** «سجل العمليات»: the same roles the Backend allows (routes/audit.routes.ts AUDIT_ROLES). */
+export const AUDIT_LOG_ROLES = ['admin', 'manager'] as const
+export const canViewAuditLog = (role: string | null | undefined): boolean => (AUDIT_LOG_ROLES as readonly string[]).includes(role ?? '')
