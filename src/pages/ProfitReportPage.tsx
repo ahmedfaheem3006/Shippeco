@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { carrierCostLabel } from '../utils/carrierCost'
+import { shipmentTooltip } from '../utils/invoiceProfit'
 import { useProfitReportPage } from '../hooks/useProfitReportPage'
 import {
   formatSar,
@@ -629,15 +630,15 @@ export function ProfitReportPage() {
                   <th className={s.th}>تكلفة الناقل الأصلية</th>
                   <th className={s.th}>الحالة</th>
                   <th className={s.th}>السعر</th>
-                  <th className={s.th}>صافي الربح</th>
-                  <th className={s.th} style={{ textAlign: 'left' }}>هامش %</th>
+                  <th className={s.th} title="صافي ربح/خسارة الشحنة كاملة (كل فواتير نفس AWB)">صافي ربح الشحنة</th>
+                  <th className={s.th} style={{ textAlign: 'left' }} title="هامش الشحنة = صافي ÷ إيراد الشحنة">هامش الشحنة %</th>
                   <th className={s.th} style={{ textAlign: 'center' }}>الإجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 {rep.invoiceRows.length ? (
                   rep.invoiceRows.map((r) => {
-                    const isLoss = r.hasCost && (r.profit ?? 0) < 0
+                    const isLoss = r.losing
                     return (
                       <tr key={r.id} className={isLoss ? s.rowLoss : ''}>
                         <td className={`${s.td} ${s.mono}`}>
@@ -662,7 +663,7 @@ export function ProfitReportPage() {
                           {r.carrier}
                         </td>
                         <td className={`${s.td} ${s.mono} ${r.hasCost ? s.red : s.muted}`} data-testid="profit-carrier-cost">
-                          {carrierCostLabel(r.hasCost ? r.cost : null)}
+                          {carrierCostLabel(r.cost)}
                         </td>
                         <td className={s.td}>
                           <span className={`${s.statusBadge} ${statusColor(r.status)}`}>
@@ -672,10 +673,15 @@ export function ProfitReportPage() {
                         <td className={`${s.td} ${s.mono} ${s.gold}`}>
                           {formatSar(r.price)}
                         </td>
-                        <td className={`${s.td} ${s.mono} ${profitColorClass(r.profit)}`}>
+                        <td className={`${s.td} ${s.mono} ${profitColorClass(r.profit)}`} title={r.shipment ? shipmentTooltip(r.shipment) : undefined}>
                           {r.hasCost && r.profit != null
                             ? `${r.profit > 0 ? '+' : ''}${formatSar(r.profit)}`
                             : '—'}
+                          {r.shared && r.shipment && (
+                            <div style={{ fontSize: 10, fontWeight: 700, color: '#6366f1' }} data-testid="profit-shared-shipment">
+                              مشترك — شحنة {r.shipment.invoice_count} فواتير
+                            </div>
+                          )}
                         </td>
                         <td className={s.td} style={{ textAlign: 'left' }}>
                           {r.hasCost && r.marginPct != null ? (
@@ -746,7 +752,7 @@ export function ProfitReportPage() {
               <thead>
                 <tr>
                   <th className={s.th}>العميل</th>
-                  <th className={s.th}>عدد الفواتير</th>
+                  <th className={s.th}>عدد الشحنات</th>
                   <th className={s.th}>الإيرادات</th>
                   <th className={s.th}>تكلفة DHL</th>
                   <th className={s.th}>صافي الربح</th>
@@ -818,7 +824,7 @@ export function ProfitReportPage() {
               <thead>
                 <tr>
                   <th className={s.th}>الفترة</th>
-                  <th className={s.th}>عدد الفواتير</th>
+                  <th className={s.th}>عدد الشحنات</th>
                   <th className={s.th}>الإيرادات</th>
                   <th className={s.th}>التكلفة</th>
                   <th className={s.th}>صافي الربح</th>

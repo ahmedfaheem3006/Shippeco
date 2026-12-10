@@ -157,16 +157,54 @@ export type Invoice = {
   assigned_to?: number
   assigned_employee_name?: string
 
-  // ═══ الربحية (من الخادم: الإيراد − تكلفة DHL) ═══
+  // ═══ الربحية — على مستوى الشحنة (AWB) من الخادم ═══
+  // profit_status / net_profit / margin_pct / markup_pct = نتيجة الشحنة كاملة
+  // (كل فواتير نفس رقم الشحنة معًا)، ونفسها على كل فاتورة من فواتيرها.
   profit_status?: 'profit' | 'loss' | 'break_even' | 'no_cost' | 'returned'
   net_profit?: number | null
   margin_pct?: number | null
+  markup_pct?: number | null
+  /** الفاتورة منفردة (للمراجعة فقط — ليست نتيجة الربح/الخسارة) */
+  invoice_profit_status?: 'profit' | 'loss' | 'break_even' | 'no_cost' | 'returned'
+  invoice_net_profit?: number | null
+  /** false = ظهرت لأنها من نفس شحنة فاتورة طابقت الفلتر */
+  in_filter?: boolean
+  shipment?: ShipmentProfit | null
 
   // ═══ سجل المدفوعات وعكس السداد ═══
   payments?: InvoicePaymentRecord[]
   confirm_reversal?: boolean
   reversal_reason?: string
   reject_receipts?: boolean
+}
+
+/** نتيجة شحنة (رقم شحنة + ناقل) — كل فواتيرها معًا. من الخادم فقط. */
+export type ShipmentProfit = {
+  unit_key: string
+  key: string | null
+  awb: string | null
+  awb_state: 'ok' | 'missing' | 'malformed' | 'multiple'
+  invoice_count: number
+  active_invoice_count: number
+  revenue: number
+  cost: number
+  cost_records: number
+  repeated_cost: boolean
+  net: number | null
+  status: 'profit' | 'loss' | 'break_even' | 'no_cost' | 'returned'
+  margin_pct: number | null
+  markup_pct: number | null
+  /** فقط في تفاصيل الفاتورة */
+  invoices?: Array<{
+    id: number
+    invoice_number: string
+    daftra_id: number | null
+    invoice_date: string | null
+    total: number
+    dhl_cost: number
+    payment_status: number
+    invoice_net: number | null
+  }>
 }
 
 export type PlatformSettings = {

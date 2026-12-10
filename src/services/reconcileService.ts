@@ -2,6 +2,7 @@ import { useAuthStore } from '../hooks/useAuthStore';
 import { env } from '../utils/env';
 import { api, ApiError } from '../utils/apiClient';
 import type { SheetShipment } from '../utils/reconcileSheet';
+import type { ShipmentProfit } from '../utils/models';
 
 export type DuplicateRef = { id: number; file_name: string; upload_date: string };
 export type ManualEdit = { client?: string | null; weight?: number | null; daftraTotal?: number | null };
@@ -29,7 +30,13 @@ export type CostDecisionResult = {
   invoice_changed: boolean;
   loss_alerts_sent: number;
   row: Record<string, unknown> | null;
-  invoice: { id: number; invoice_number: string | null; total: number; dhl_cost: number; profit_status: string; net: number | null; loss: number; margin_pct: number | null } | null;
+  /** profit_status / net / loss / margin_pct = the SHIPMENT's (all invoices of the AWB); invoice_* = this invoice alone */
+  invoice: {
+    id: number; invoice_number: string | null; total: number; dhl_cost: number;
+    profit_status: string; net: number | null; loss: number; margin_pct: number | null;
+    invoice_profit_status?: string; invoice_net?: number | null;
+    shipment?: ShipmentProfit | null;
+  } | null;
   /** The whole report as it stands now (live costs + decisions). */
   report: Record<string, unknown> | null;
 };

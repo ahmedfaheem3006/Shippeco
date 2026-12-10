@@ -1,4 +1,4 @@
-import type { Invoice } from './models'
+import type { Invoice, ShipmentProfit } from './models'
 
 /* ═══════════════════════════════════════════════════
    TYPES
@@ -22,15 +22,23 @@ export type ProfitInvoiceRow = {
   marginPct: number | null
   weight: number | null
   finalWeight: string
+  /** the SHIPMENT (AWB) has a DHL cost → profit / marginPct are the shipment's */
   hasCost: boolean
   losing: boolean
   isLocal: boolean
+  /** the invoice's shipment (all invoices of the same AWB), from the backend */
+  shipment?: ShipmentProfit | null
+  /** the shipment has more than one invoice */
+  shared?: boolean
   raw?: any
 }
 
 export type ProfitSummary = {
+  /** invoices */
   totalCount: number
   localCount: number
+  /** distinct shipments (AWBs); countedCount / uncountedCount / losingCount are shipments too */
+  shipmentCount?: number
   revenue: number
   localRevenue: number
   countedCount: number

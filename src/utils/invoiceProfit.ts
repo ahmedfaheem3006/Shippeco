@@ -1,10 +1,15 @@
 /**
- * Invoice profitability as computed by the backend (single rule shared with
- * the profit report, exports and loss alerts):
- *   net = invoice total − DHL cost, only for invoices with a DHL cost that
- *   are not returned. Without a cost an invoice is "no_cost", never profit.
+ * Profitability is per SHIPMENT (carrier + AWB), computed by the backend only
+ * (same rule for the list, invoice view, profit report, dashboard, exports and
+ * loss alerts):
+ *   revenue = Σ totals of the shipment's invoices (returned ones excluded)
+ *   cost    = Σ DHL costs recorded on those invoices
+ *   net     = revenue − cost, only when the shipment has a DHL cost
+ *   margin  = net ÷ revenue × 100      markup = net ÷ cost × 100
+ * Every invoice of a shipment shows the shipment's result. An invoice without
+ * a valid AWB is a shipment on its own. The browser never recomputes it.
  */
-import type { Invoice } from './models'
+import type { Invoice, ShipmentProfit } from './models'
 
 export type ProfitFilter = '' | 'profit' | 'loss' | 'break_even' | 'no_cost'
 export type ProfitStatus = NonNullable<Invoice['profit_status']>
@@ -33,37 +38,64 @@ export const PROFIT_STATUS_CLASS: Record<ProfitStatus, string> = {
   returned: 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800/40',
 }
 
+/** Summary of the WHOLE filter (not the page). Counts = shipments, unless named invoice*. */
 export type InvoiceProfitSummary = {
+  unit?: 'shipment'
   count: number
+  invoiceCount?: number
+  shipmentCount?: number
+  multiInvoiceShipments?: number
   revenue: number
+  invoiceRevenue?: number
   countedCount: number
   countedRevenue: number
   cost: number
   net: number
   marginPct: number | null
+  markupPct?: number | null
   profitCount: number
   lossCount: number
   breakEvenCount: number
   noCostCount: number
+  returnedCount?: number
+  reviewCount?: number
   lossTotal: number
 }
 
-export function profitStatusOf(inv: Invoice): ProfitStatus {
-  if (inv.profit_status) return inv.profit_status
-  // Fallback for rows not coming from the list endpoint.
-  if (inv.status === 'returned') return 'returned'
-  const cost = Number(inv.dhl_cost ?? inv.dhlCost ?? 0)
-  const total = Number(inv.price ?? 0)
-  if (!(cost > 0)) return 'no_cost'
-  const net = Math.round(total * 100) - Math.round(cost * 100)
-  return net < 0 ? 'loss' : net > 0 ? 'profit' : 'break_even'
+/**
+ * The SHIPMENT result of an invoice, as the backend sent it. null when the row
+ * did not come with one (never guessed from this invoice alone: an invoice
+ * without its own cost may belong to a profitable shipment, and one invoice
+ * below the cost may be covered by another invoice of the same AWB).
+ */
+export function profitStatusOf(inv: Invoice): ProfitStatus | null {
+  return inv.shipment?.status ?? inv.profit_status ?? null
 }
 
 export function netProfitOf(inv: Invoice): number | null {
-  if (inv.net_profit !== undefined) return inv.net_profit
-  const st = profitStatusOf(inv)
-  if (st === 'no_cost' || st === 'returned') return null
-  return Math.round((Number(inv.price ?? 0) - Number(inv.dhl_cost ?? inv.dhlCost ?? 0)) * 100) / 100
+  if (inv.shipment) return inv.shipment.net
+  return inv.net_profit ?? null
+}
+
+/** The row belongs to a shipment shared with other invoices (same AWB). */
+export function isSharedShipment(inv: Pick<Invoice, 'shipment'>): boolean {
+  return (inv.shipment?.invoice_count ?? 1) > 1
+}
+
+const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Tooltip text: how the shipment result is made (revenue of N invoices − DHL cost). */
+export function shipmentTooltip(s: ShipmentProfit): string {
+  const lines = [
+    `شحنة ${s.awb ?? '—'} — ${s.invoice_count} فواتير`,
+    `إيراد الشحنة: ${money(s.revenue)} ر.س`,
+    `تكلفة DHL للشحنة: ${s.cost > 0 ? money(s.cost) + ' ر.س' : 'غير مسجلة'}`,
+  ]
+  if (s.net !== null) lines.push(`صافي الشحنة: ${fmtSigned(s.net)} ر.س`)
+  if (s.margin_pct !== null) lines.push(`هامش الربح: ${s.margin_pct}% من الإيراد`)
+  lines.push('النتيجة لكل الفواتير معًا — لا تُحسب لكل فاتورة منفردة')
+  if (s.repeated_cost) lines.push('⚠ نفس مبلغ التكلفة مسجل على أكثر من فاتورة — يحتاج مراجعة')
+  return lines.join('\n')
 }
 
 export const fmtSigned = (n: number) =>

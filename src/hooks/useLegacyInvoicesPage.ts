@@ -148,7 +148,7 @@ export function useLegacyInvoicesPage() {
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [serverPagination, setServerPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, pages: 1 })
+  const [serverPagination, setServerPagination] = useState<{ page: number; limit: number; total: number; pages: number; shipments?: number }>({ page: 1, limit: PAGE_SIZE, total: 0, pages: 1 })
 
   const [ui, setUi] = useState<LegacyInvoicesUiState>(() => ({
     q: '',
@@ -373,6 +373,8 @@ export function useLegacyInvoicesPage() {
   return {
     invoices: filtered,
     rawCount: serverPagination.total,
+    /** pages are cut on shipments (a shipment's invoices are never split across pages) */
+    shipmentTotal: serverPagination.shipments ?? serverPagination.total,
     page: ui.page,
     totalPages: serverPagination.pages,
     startIdx: (ui.page - 1) * PAGE_SIZE,

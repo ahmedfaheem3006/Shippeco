@@ -143,9 +143,9 @@ export function useDashboardPage() {
         },
         remaining: { value: formatSar(remaining), detail: 'غير مدفوعة + جزئية' },
         returned: { value: formatNum(returnedCount), detail: formatSar(returnedAmount) },
-        profit: { value: pr.count > 0 ? formatSar(pr.total) : '—', detail: `من ${pr.count || 0} فاتورة بتكلفة DHL` },
-        margin: { value: pr.count > 0 ? `${pr.avg_margin}%` : '—', detail: `على ${pr.count || 0} فاتورة محسوبة` },
-        losing: { value: formatNum(pr.losing_count || 0), detail: 'تكلفة أعلى من السعر' },
+        profit: { value: pr.count > 0 ? formatSar(pr.total) : '—', detail: `من ${pr.count || 0} شحنة بتكلفة DHL` },
+        margin: { value: pr.count > 0 ? `${pr.avg_margin}%` : '—', detail: `صافي ÷ إيراد ${pr.count || 0} شحنة محسوبة` },
+        losing: { value: formatNum(pr.losing_count || 0), detail: 'شحنات تكلفتها أعلى من إيراد فواتيرها' },
       }
     }
     return {
@@ -160,9 +160,10 @@ export function useDashboardPage() {
       },
       remaining: { value: formatSar(kpis.remaining), detail: 'غير مدفوعة + جزئية' },
       returned: { value: formatNum(kpis.returned.count), detail: formatSar(kpis.returned.amount) },
-      profit: { value: kpis.profitTotal != null ? formatSar(kpis.profitTotal) : '—', detail: 'من الفواتير بتكلفة DHL' },
-      margin: { value: kpis.marginAvgPct != null ? `${kpis.marginAvgPct.toFixed(1)}%` : '—', detail: 'على الفواتير المحسوبة' },
-      losing: { value: formatNum(kpis.losingCount), detail: 'تكلفة أعلى من السعر' },
+      // profit is per shipment and comes only from the server — never guessed from invoices here
+      profit: { value: '—', detail: 'يُحسب على الخادم لكل شحنة' },
+      margin: { value: '—', detail: 'يُحسب على الخادم لكل شحنة' },
+      losing: { value: '—', detail: 'يُحسب على الخادم لكل شحنة' },
     }
   }, [useServer, serverData, kpis])
 

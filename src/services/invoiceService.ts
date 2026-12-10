@@ -89,7 +89,8 @@ export const invoiceService = {
 
   async getInvoicesLight(params: any = {}): Promise<{
     invoices: Invoice[];
-    pagination: { page: number; limit: number; total: number; pages: number };
+    /** total = invoices; pages are counted in shipments (shipments = distinct AWBs) */
+    pagination: { page: number; limit: number; total: number; pages: number; shipments?: number };
     summary?: InvoiceProfitSummary;
   }> {
     const qp = new URLSearchParams();

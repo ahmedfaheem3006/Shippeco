@@ -87,7 +87,6 @@ function n(value: unknown) {
 }
 
 function getPartialPaid(inv: Invoice): number { return n(inv.partialPaid) || n(inv.partial_paid) || 0 }
-function getDhlCost(inv: Invoice): number { return n(inv.dhlCost) || n(inv.dhl_cost) || 0 }
 
 export function realInvoiceStatus(inv: Invoice): string {
   const price = n(inv.price)
@@ -124,7 +123,8 @@ export type DashboardKpis = {
   totalCount: number; totalSales: number; totalCollected: number
   unpaid: StatusAgg; partial: StatusAgg & { paidAmount: number; remainingAmount: number }
   paid: StatusAgg; returned: StatusAgg; remaining: number
-  profitTotal: number | null; marginAvgPct: number | null; losingCount: number
+  // No profit here: profit / loss is per SHIPMENT (all invoices of an AWB) and only
+  // the backend computes it (/invoices/dashboard-data). A page of invoices cannot.
 }
 
 export function filterForDashboard(invoices: Invoice[], range: DashRange) {
@@ -148,7 +148,6 @@ export function computeDashboardKpis(invoices: Invoice[]): DashboardKpis {
   let paidCount = 0, unpaidCount = 0, partialCount = 0, returnedCount = 0
   let paidAmount = 0, unpaidAmount = 0, partialAmount = 0, returnedAmount = 0
   let partialPaidTotal = 0, partialRemainingTotal = 0
-  let profitTotal = 0, profitCount = 0, marginSum = 0, losingCount = 0
 
   for (const inv of invoices) {
     const st = realInvoiceStatus(inv)
@@ -161,13 +160,6 @@ export function computeDashboardKpis(invoices: Invoice[]): DashboardKpis {
     else if (st === 'partial') { partialCount++; partialAmount += price; partialPaidTotal += collectedAmount(inv); partialRemainingTotal += remainingAmount(inv) }
     else if (st === 'unpaid') { unpaidCount++; unpaidAmount += price }
     else if (st === 'returned') { returnedCount++; returnedAmount += price }
-
-    const cost = getDhlCost(inv)
-    if (cost > 0 && price > 0 && st !== 'returned') {
-      const profit = price - cost
-      profitTotal += profit; profitCount++; marginSum += (profit / cost) * 100
-      if (profit < 0) losingCount++
-    }
   }
 
   return {
@@ -177,9 +169,6 @@ export function computeDashboardKpis(invoices: Invoice[]): DashboardKpis {
     paid: { count: paidCount, amount: paidAmount },
     returned: { count: returnedCount, amount: returnedAmount },
     remaining,
-    profitTotal: profitCount ? profitTotal : null,
-    marginAvgPct: profitCount ? marginSum / profitCount : null,
-    losingCount,
   }
 }
 

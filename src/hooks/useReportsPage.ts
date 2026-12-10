@@ -250,7 +250,7 @@ export function useReportsPage() {
         label: 'صافي الربح',
         value: summary.profitCount > 0 ? formatSar(summary.profitTotal) : '—',
         detail: summary.profitCount > 0
-          ? `من ${formatNum(summary.profitCount)} فاتورة بتكلفة`
+          ? `من ${formatNum(summary.profitCount)} شحنة بتكلفة`
           : 'لا توجد بيانات تكلفة',
         tone: 'purple',
       },

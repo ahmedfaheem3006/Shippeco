@@ -29,8 +29,8 @@ import { ExportDialog } from '../components/shared/ExportDialog'
 import { QuickAddCustomerModal } from '../components/shared/QuickAddCustomerModal'
 import type { ExportFormat } from '../utils/exportPeriods'
 import {
-  PROFIT_FILTER_OPTIONS, PROFIT_STATUS_CLASS, PROFIT_STATUS_LABEL,
-  fmtSigned, netProfitOf, profitStatusOf, type ProfitFilter,
+  PROFIT_FILTER_OPTIONS, PROFIT_STATUS_CLASS,
+  fmtSigned, isSharedShipment, netProfitOf, profitStatusOf, shipmentTooltip, type ProfitFilter,
 } from '../utils/invoiceProfit'
 import { useSettingsStore } from '../hooks/useSettingsStore'
 import { useInvoicePdfDownload } from '../hooks/useInvoicePdfDownload'
@@ -41,24 +41,52 @@ import { describeOpenError } from '../utils/notificationTarget'
 
 type QuickDate = 'all' | 'today' | 'week' | 'month' | 'year'
 
-/** Net profit of one invoice: green profit, red loss, amber break-even. */
+/**
+ * Profit / loss of the invoice's SHIPMENT (all invoices of the same AWB together),
+ * as the backend computed it. A shipment shared by several invoices is marked
+ * «مشترك» and the tooltip shows how the result is made.
+ */
 function ProfitBadge({ inv }: { inv: Invoice }) {
   const st = profitStatusOf(inv)
   const net = netProfitOf(inv)
-  if (st === 'no_cost') {
-    return <span className="text-[10px] font-bold text-gray-300 dark:text-slate-600" title="لا توجد تكلفة DHL لحساب الربح">بدون تكلفة</span>
+  const shared = isSharedShipment(inv)
+  const tip = inv.shipment ? shipmentTooltip(inv.shipment) : undefined
+  const sharedTag = shared ? (
+    <span className="text-[9px] font-bold text-indigo-500 dark:text-indigo-400 whitespace-nowrap" data-testid="shared-shipment">
+      مشترك — شحنة {inv.shipment!.invoice_count} فواتير
+    </span>
+  ) : null
+  let badge
+  if (st === null) {
+    badge = <span className="text-[10px] font-bold text-gray-300 dark:text-slate-600">—</span>
+  } else if (st === 'no_cost') {
+    badge = <span className="text-[10px] font-bold text-gray-300 dark:text-slate-600" title={tip ?? 'لا توجد تكلفة DHL مسجلة للشحنة'}>بدون تكلفة</span>
+  } else if (st === 'returned' || net === null) {
+    badge = <span className="text-[10px] font-bold text-purple-400" title={tip ?? 'المرتجعات لا تدخل في حساب الربح'}>—</span>
+  } else {
+    badge = (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold font-inter whitespace-nowrap ${PROFIT_STATUS_CLASS[st]}`}
+        title={tip}
+        data-testid="profit-badge"
+      >
+        {st === 'loss' ? <TrendingDown size={11} /> : st === 'profit' ? <TrendingUp size={11} /> : null}
+        {st === 'break_even' ? 'تعادل 0.00' : <span dir="ltr">{fmtSigned(net)}</span>}
+      </span>
+    )
   }
-  if (st === 'returned' || net === null) {
-    return <span className="text-[10px] font-bold text-purple-400" title="المرتجعات لا تدخل في حساب الربح">—</span>
-  }
-  const margin = inv.margin_pct
+  const outsideTag = inv.in_filter === false ? (
+    <span className="text-[9px] font-bold text-gray-400 whitespace-nowrap" data-testid="outside-filter"
+      title="هذه الفاتورة لا تطابق الفلتر بنفسها، وتظهر لأنها من نفس الشحنة">
+      ضمن نفس الشحنة
+    </span>
+  ) : null
+  if (!sharedTag && !outsideTag) return badge
   return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold font-inter whitespace-nowrap ${PROFIT_STATUS_CLASS[st]}`}
-      title={`${PROFIT_STATUS_LABEL[st]}: الإيراد ${Number(inv.price || 0).toFixed(2)} − تكلفة DHL ${Number(inv.dhl_cost || 0).toFixed(2)}${margin != null ? ` · الهامش ${margin}%` : ''}`}
-    >
-      {st === 'loss' ? <TrendingDown size={11} /> : st === 'profit' ? <TrendingUp size={11} /> : null}
-      {st === 'break_even' ? 'تعادل 0.00' : <span dir="ltr">{fmtSigned(net)}</span>}
+    <span className="inline-flex flex-col items-start gap-0.5" title={tip}>
+      {badge}
+      {sharedTag}
+      {outsideTag}
     </span>
   )
 }
@@ -83,7 +111,7 @@ export function InvoicesPage() {
   useAppLayout()
   const navTo = useNavigate()
   const {
-    invoices, rawCount, page, totalPages, startIdx, pageSize,
+    invoices, rawCount, shipmentTotal, page, totalPages,
     loading, error, ui,
     setQuery, setAdvCarrier, setAdvPayment, setAdvStatus,
     setQuickDateFrom, setQuickDateTo,
@@ -749,24 +777,28 @@ export function InvoicesPage() {
         )}
 
         {summary && summary.count > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1" aria-label="ملخص ربحية الفواتير المعروضة">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1" aria-label="ملخص ربحية الشحنات المعروضة">
+            <div className="col-span-2 md:col-span-4 text-[10px] font-bold text-gray-400" data-testid="profit-summary-scope">
+              الربحية محسوبة لكل شحنة (رقم AWB) — {summary.shipmentCount ?? summary.count} شحنة من {summary.invoiceCount ?? summary.count} فاتورة
+              {summary.multiInvoiceShipments ? ` · ${summary.multiInvoiceShipments} شحنة لها أكثر من فاتورة` : ''}
+            </div>
             <div className="rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 px-3 py-2">
               <div className="text-[10px] font-bold text-gray-400">إجمالي الإيراد (بدون المرتجعات)</div>
               <div className="font-inter font-black text-sm text-gray-900 dark:text-white">{summary.revenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-[10px] text-gray-400">ر.س</span></div>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 px-3 py-2">
-              <div className="text-[10px] font-bold text-gray-400">تكلفة DHL ({summary.countedCount} فاتورة لها تكلفة)</div>
+              <div className="text-[10px] font-bold text-gray-400">تكلفة DHL ({summary.countedCount} شحنة لها تكلفة)</div>
               <div className="font-inter font-black text-sm text-gray-900 dark:text-white">{summary.cost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-[10px] text-gray-400">ر.س</span></div>
             </div>
             <div className={`rounded-xl border px-3 py-2 ${summary.net < 0 ? 'border-red-200 dark:border-red-800/40 bg-red-50/60 dark:bg-red-900/10' : 'border-green-200 dark:border-green-800/40 bg-green-50/60 dark:bg-green-900/10'}`}>
-              <div className="text-[10px] font-bold text-gray-500">صافي الربح/الخسارة{summary.marginPct != null ? ` · الهامش ${summary.marginPct}%` : ''}</div>
+              <div className="text-[10px] font-bold text-gray-500" title="الهامش = صافي الربح ÷ إيراد الشحنات التي لها تكلفة DHL">صافي الربح/الخسارة{summary.marginPct != null ? ` · الهامش ${summary.marginPct}%` : ''}</div>
               <div className={`font-inter font-black text-sm ${summary.net < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}><span dir="ltr">{fmtSigned(summary.net)}</span> <span className="text-[10px] opacity-70">ر.س</span></div>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50/60 dark:bg-slate-900/40 px-3 py-2 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-              <button type="button" onClick={() => setProfit('profit')} className="px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400" title="عرض الرابحة فقط">رابحة {summary.profitCount}</button>
-              <button type="button" onClick={() => setProfit('loss')} className="px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" title="عرض الخاسرة فقط">خاسرة {summary.lossCount}</button>
-              <button type="button" onClick={() => setProfit('break_even')} className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="عرض المتعادلة فقط">متعادلة {summary.breakEvenCount}</button>
-              <button type="button" onClick={() => setProfit('no_cost')} className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500" title="فواتير بدون تكلفة DHL — لا يمكن حساب ربحها">بدون تكلفة {summary.noCostCount}</button>
+              <button type="button" onClick={() => setProfit('profit')} className="px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400" title="عرض فواتير الشحنات الرابحة">شحنات رابحة {summary.profitCount}</button>
+              <button type="button" onClick={() => setProfit('loss')} className="px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" title="عرض كل فواتير الشحنات الخاسرة">شحنات خاسرة {summary.lossCount}</button>
+              <button type="button" onClick={() => setProfit('break_even')} className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400" title="عرض فواتير الشحنات المتعادلة">متعادلة {summary.breakEvenCount}</button>
+              <button type="button" onClick={() => setProfit('no_cost')} className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500" title="شحنات بدون تكلفة DHL — لا يمكن حساب ربحها">بدون تكلفة {summary.noCostCount}</button>
             </div>
           </div>
         )}
@@ -1037,7 +1069,7 @@ export function InvoicesPage() {
           {totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl">
               <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-                {startIdx + 1} — {Math.min(startIdx + pageSize, rawCount)} من {rawCount}
+                {rawCount} فاتورة{shipmentTotal !== rawCount ? ` · ${shipmentTotal} شحنة` : ''} — فواتير الشحنة الواحدة في نفس الصفحة
               </span>
               <div className="flex items-center gap-1.5">
                 <button onClick={() => setPage(1)} disabled={page <= 1} className="p-1.5 bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg text-gray-500 hover:text-gray-900 disabled:opacity-40 transition-colors"><ChevronRight size={14} strokeWidth={3} /></button>

@@ -24,6 +24,7 @@ import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload'
 import { copyInvoicePaymentMessage, copyShipmentTrackingMessage } from '../../utils/invoiceMessageActions'
 import { NO_SHIPMENT_AWB_MESSAGE, invoiceShipmentAwb } from '../../utils/invoiceMessages'
 import { toast } from 'react-hot-toast'
+import { PROFIT_STATUS_CLASS, PROFIT_STATUS_LABEL, fmtSigned } from '../../utils/invoiceProfit'
 
 type Props = {
   open: boolean
@@ -339,7 +340,8 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
   }, [displayInv, total, paidAmount])
 
   const dhlCost = Number(displayInv?.dhl_cost || displayInv?.dhlCost || (displayInv as any)?.dhl_cost || 0)
-  const profit = total > 0 && dhlCost > 0 ? total - dhlCost : 0
+  // Profit / loss is per SHIPMENT (all invoices of the same AWB) — from the backend, never recomputed here.
+  const shipment = displayInv?.shipment ?? null
 
   if (!open || !displayInv) return null
 
@@ -586,17 +588,59 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
             )}
           </div>
 
-          {/* ─── تكلفة الناقل + الربح ─── */}
+          {/* ─── تكلفة الناقل على هذه الفاتورة ─── */}
           {dhlCost > 0 && (
             <div style={{ marginTop: 12 }} className="flex items-center gap-2 px-3 py-2.5 bg-orange-50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-800/20 rounded-lg">
               <Truck size={14} className="text-orange-500" />
-              <span className="text-xs font-bold text-orange-700 dark:text-orange-400">تكلفة الناقل:</span>
+              <span className="text-xs font-bold text-orange-700 dark:text-orange-400">تكلفة الناقل على هذه الفاتورة:</span>
               <span className="text-xs font-inter font-bold text-orange-600">{dhlCost.toFixed(2)} ر.س</span>
-              {profit > 0 && (
-                <span className="text-[10px] text-green-600 dark:text-green-400 font-bold mr-auto">
-                  ربح: {profit.toFixed(2)} ر.س ({((profit / total) * 100).toFixed(0)}%)
+            </div>
+          )}
+
+          {/* ─── ربحية الشحنة (كل فواتير نفس AWB معًا) ─── */}
+          {shipment && (
+            <div style={{ marginTop: 8 }} className="px-3 py-2.5 bg-gray-50 dark:bg-slate-900/40 border border-gray-200 dark:border-slate-700 rounded-lg space-y-2" data-testid="shipment-profit">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-gray-700 dark:text-gray-300">
+                  ربحية الشحنة{shipment.awb ? <> <span dir="ltr" className="font-inter">{shipment.awb}</span></> : ''}
                 </span>
+                <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${PROFIT_STATUS_CLASS[shipment.status]}`}>
+                  {PROFIT_STATUS_LABEL[shipment.status]}
+                  {shipment.net !== null && <> <span dir="ltr" className="font-inter">{fmtSigned(shipment.net)}</span> ر.س</>}
+                </span>
+                {shipment.invoice_count > 1 && (
+                  <span className="text-[10px] font-bold text-indigo-500 dark:text-indigo-400">مشترك — شحنة {shipment.invoice_count} فواتير</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div><div className="text-gray-400 font-bold">إيراد الشحنة</div><div className="font-inter font-bold text-gray-900 dark:text-white">{shipment.revenue.toFixed(2)}</div></div>
+                <div><div className="text-gray-400 font-bold">تكلفة DHL للشحنة</div><div className="font-inter font-bold text-gray-900 dark:text-white">{shipment.cost > 0 ? shipment.cost.toFixed(2) : '—'}</div></div>
+                <div><div className="text-gray-400 font-bold">هامش الربح (من الإيراد)</div><div className="font-inter font-bold text-gray-900 dark:text-white">{shipment.margin_pct !== null ? `${shipment.margin_pct}%` : '—'}</div></div>
+                <div><div className="text-gray-400 font-bold">الزيادة على التكلفة</div><div className="font-inter font-bold text-gray-900 dark:text-white">{shipment.markup_pct !== null ? `${shipment.markup_pct}%` : '—'}</div></div>
+              </div>
+              {shipment.invoices && shipment.invoices.length > 1 && (
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="text-gray-400 font-bold text-start">
+                      <th className="text-start py-1">فاتورة</th><th className="text-start">التاريخ</th><th className="text-start">المبلغ</th><th className="text-start">تكلفة DHL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shipment.invoices.map((m) => (
+                      <tr key={m.id} className={String(m.id) === String(displayInv.id) ? 'font-bold text-indigo-600 dark:text-indigo-400' : 'text-gray-700 dark:text-gray-300'}>
+                        <td className="py-0.5 font-inter">{m.invoice_number}{m.payment_status === 3 ? ' (مرتجعة)' : ''}</td>
+                        <td className="font-inter">{m.invoice_date ?? '—'}</td>
+                        <td className="font-inter">{m.total.toFixed(2)}</td>
+                        <td className="font-inter">{m.dhl_cost > 0 ? m.dhl_cost.toFixed(2) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
+              {shipment.repeated_cost && (
+                <div className="text-[10px] font-bold text-amber-600">⚠ نفس مبلغ التكلفة مسجل على أكثر من فاتورة في هذه الشحنة — يحتاج مراجعة</div>
+              )}
+              <div className="text-[10px] text-gray-400">النتيجة للشحنة كاملة (كل فواتيرها معًا)، وليست لهذه الفاتورة منفردة.</div>
             </div>
           )}
 

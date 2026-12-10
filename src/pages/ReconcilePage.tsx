@@ -434,9 +434,12 @@ export function ReconcilePage() {
         toast.success(`تكلفة الفاتورة ${res.invoice?.invoice_number ?? ''} مطابقة بالفعل لقيمة DHL — تم تسجيل الاعتماد`)
       } else {
         const inv = res.invoice
-        const profit = inv?.profit_status === 'loss' ? ` — الفاتورة الآن خاسرة بقيمة ${formatSar(inv.loss)}`
-          : inv?.profit_status === 'profit' ? ` — صافي الربح ${formatSar(inv.net)}`
-          : inv?.profit_status === 'break_even' ? ' — الفاتورة متعادلة' : ''
+        // the result is the SHIPMENT's (all invoices of this AWB together)
+        const n = inv?.shipment?.invoice_count ?? 1
+        const who = n > 1 ? `الشحنة (${n} فواتير)` : 'الشحنة'
+        const profit = inv?.profit_status === 'loss' ? ` — ${who} الآن خاسرة بقيمة ${formatSar(inv.loss)}`
+          : inv?.profit_status === 'profit' ? ` — صافي ربح ${who} ${formatSar(inv.net)}`
+          : inv?.profit_status === 'break_even' ? ` — ${who} متعادلة` : ''
         toast.success(`تم تحديث تكلفة الناقل للفاتورة ${inv?.invoice_number ?? ''} إلى ${formatSar(inv?.dhl_cost)}${profit}`, { duration: 6000 })
       }
     } catch (e) {
