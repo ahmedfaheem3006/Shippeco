@@ -1,0 +1,231 @@
+{
+  "$comment": "Default staff role -> permission matrix. Identical copy in Backend/src/services/roleMatrix.fixture.json and Frontend/src/utils/roleMatrix.fixture.json; the tests in both repos compare their role defaults with it.",
+  "roles": [
+    "admin",
+    "manager",
+    "accountant",
+    "employee",
+    "viewer"
+  ],
+  "permissions": {
+    "dashboard.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "clients.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "clients.create": [
+      "admin",
+      "accountant"
+    ],
+    "clients.update": [
+      "admin",
+      "accountant"
+    ],
+    "clients.delete": [
+      "admin",
+      "accountant"
+    ],
+    "invoices.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "invoices.create": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "invoices.assign": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "invoices.update": [
+      "admin",
+      "accountant",
+      "employee"
+    ],
+    "invoices.delete": [
+      "admin",
+      "accountant"
+    ],
+    "invoices.manage": [
+      "admin",
+      "accountant"
+    ],
+    "payments.record": [
+      "admin",
+      "accountant",
+      "employee"
+    ],
+    "payments.approve": [
+      "admin",
+      "accountant"
+    ],
+    "payments.reverse": [
+      "admin",
+      "accountant"
+    ],
+    "payments.receipts": [
+      "admin",
+      "accountant",
+      "employee"
+    ],
+    "payments.receipts_review": [
+      "admin",
+      "accountant"
+    ],
+    "payments.receipt_emails": [
+      "admin",
+      "accountant"
+    ],
+    "payment_links.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "payment_links.create": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "payment_links.manage": [
+      "admin",
+      "accountant"
+    ],
+    "shipment_tracking.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "shipment_tracking.refresh_all": [
+      "admin",
+      "manager"
+    ],
+    "calculator.use": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "customs_pdf.generate": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "reconciliation.manage": [
+      "admin",
+      "accountant"
+    ],
+    "costs.view": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "reports.view": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "profit.view": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "expenses.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "expenses.create": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "expenses.delete": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "collection.update": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "collection.notify": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "exports.run": [
+      "admin",
+      "manager",
+      "accountant"
+    ],
+    "notifications.send": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee"
+    ],
+    "audit.view": [
+      "admin",
+      "manager"
+    ],
+    "audit.clear": [
+      "admin"
+    ],
+    "users.view": [
+      "admin"
+    ],
+    "users.manage": [
+      "admin"
+    ],
+    "settings.view": [
+      "admin",
+      "manager",
+      "accountant",
+      "employee",
+      "viewer"
+    ],
+    "settings.manage": [
+      "admin"
+    ],
+    "settings.upsert": [
+      "admin",
+      "accountant"
+    ],
+    "templates.manage": [
+      "admin",
+      "accountant"
+    ],
+    "quote_requests.manage": [
+      "admin",
+      "manager"
+    ]
+  }
+}

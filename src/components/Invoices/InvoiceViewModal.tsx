@@ -23,6 +23,9 @@ import { Download, MessageCircle, ClipboardCopy } from 'lucide-react'
 import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload'
 import { copyInvoicePaymentMessage, copyShipmentTrackingMessage } from '../../utils/invoiceMessageActions'
 import { NO_SHIPMENT_AWB_MESSAGE, invoiceShipmentAwb } from '../../utils/invoiceMessages'
+import { CustomsPdfButton } from './CustomsPdfButton'
+import { canDownloadCustomsPdf } from '../../services/customsDeclarationService'
+import { can } from '../../utils/permissions'
 import { toast } from 'react-hot-toast'
 import { PROFIT_STATUS_CLASS, PROFIT_STATUS_LABEL, fmtSigned } from '../../utils/invoiceProfit'
 
@@ -102,7 +105,7 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
 
   const user = useAuthStore(s => s.user)
   const isAdmin = user?.role === 'admin'
-  const canReversePayment = user?.role === 'admin' || user?.role === 'accountant'
+  const canReversePayment = can(user, 'payments.reverse')
   const invoiceTemplate = useSettingsStore(s => s.invoiceTemplate)
   const pdf = useInvoicePdfDownload()
   const [copyingMessage, setCopyingMessage] = useState<'payment' | 'shipment' | null>(null)
@@ -342,6 +345,9 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
   const dhlCost = Number(displayInv?.dhl_cost || displayInv?.dhlCost || (displayInv as any)?.dhl_cost || 0)
   // Profit / loss is per SHIPMENT (all invoices of the same AWB) — from the backend, never recomputed here.
   const shipment = displayInv?.shipment ?? null
+  // Internal figures: only with the matching permission (the server strips them too).
+  const showCosts = can(user, 'costs.view')
+  const showShipmentProfit = showCosts && can(user, 'profit.view')
 
   if (!open || !displayInv) return null
 
@@ -589,7 +595,7 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           </div>
 
           {/* ─── تكلفة الناقل على هذه الفاتورة ─── */}
-          {dhlCost > 0 && (
+          {showCosts && dhlCost > 0 && (
             <div style={{ marginTop: 12 }} className="flex items-center gap-2 px-3 py-2.5 bg-orange-50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-800/20 rounded-lg">
               <Truck size={14} className="text-orange-500" />
               <span className="text-xs font-bold text-orange-700 dark:text-orange-400">تكلفة الناقل على هذه الفاتورة:</span>
@@ -598,7 +604,7 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           )}
 
           {/* ─── ربحية الشحنة (كل فواتير نفس AWB معًا) ─── */}
-          {shipment && (
+          {showShipmentProfit && shipment && (
             <div style={{ marginTop: 8 }} className="px-3 py-2.5 bg-gray-50 dark:bg-slate-900/40 border border-gray-200 dark:border-slate-700 rounded-lg space-y-2" data-testid="shipment-profit">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-gray-700 dark:text-gray-300">
@@ -832,23 +838,35 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
               نسخ رسالة البوليصة وتتبعها
             </button>
           </div>
+
+          {/* «تنزيل PDF الجمارك» — directly below «نسخ رسالة البوليصة وتتبعها» */}
+          {!displayInv.isDraft && canDownloadCustomsPdf(user) && (
+            <CustomsPdfButton
+              invoiceId={displayInv.id}
+              revision={`${displayInv.awb ?? ''}|${displayInv.sender ?? ''}|${displayInv.sender_address ?? ''}|${displayInv.date ?? ''}`}
+            />
+          )}
           
 
         </div>
 
         {/* ═══ Footer ═══ */}
         <div className={styles.footer}>
-          {(!displayInv.isDraft && displayInv.status !== 'paid' && displayInv.status !== 'returned' && displayInv.phone) && (
+          {(can(user, 'payment_links.create') && !displayInv.isDraft && displayInv.status !== 'paid' && displayInv.status !== 'returned' && displayInv.phone) && (
             <button type="button" className={styles.btnGhost} onClick={onCollect} style={{ color: '#25d366', borderColor: 'rgba(37,211,102,0.3)' }}>
               <Send size={14} style={{ display: 'inline', marginLeft: 4 }} /> مطالبة واتساب
             </button>
           )}
-          <button type="button" className={styles.btnGhost} onClick={onAddItem}>
-            <Plus size={14} style={{ display: 'inline', marginLeft: 4 }} /> إضافة بند
-          </button>
-          <button type="button" className={styles.btnPrimary} onClick={onEdit}>
-            <Edit3 size={14} style={{ display: 'inline', marginLeft: 4 }} /> {displayInv.isDraft ? 'إكمال' : 'تعديل'}
-          </button>
+          {can(user, 'invoices.create') && (
+            <button type="button" className={styles.btnGhost} onClick={onAddItem}>
+              <Plus size={14} style={{ display: 'inline', marginLeft: 4 }} /> إضافة بند
+            </button>
+          )}
+          {can(user, 'invoices.update') && (
+            <button type="button" className={styles.btnPrimary} onClick={onEdit}>
+              <Edit3 size={14} style={{ display: 'inline', marginLeft: 4 }} /> {displayInv.isDraft ? 'إكمال' : 'تعديل'}
+            </button>
+          )}
           {canReversePayment && (displayInv.status === 'paid' || displayInv.status === 'partial') && (
             <button
               type="button"
@@ -926,9 +944,11 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
 
           <div style={{ width: 12 }} />
 
-          <button type="button" className={styles.btnDanger} onClick={onDelete}>
-            <Trash2 size={14} style={{ display: 'inline', marginLeft: 4 }} /> حذف
-          </button>
+          {can(user, 'invoices.delete') && (
+            <button type="button" className={styles.btnDanger} onClick={onDelete}>
+              <Trash2 size={14} style={{ display: 'inline', marginLeft: 4 }} /> حذف
+            </button>
+          )}
         </div>
       </div>
 

@@ -61,13 +61,13 @@ async function newInvoice(token: string, total: number, label: string) {
 }
 
 async function linkWithCheckout(token: string, amount: number, invoiceId: number) {
-  const link = await call<{ id: number }>('/paymob/create-link', {
+  const link = await call<{ id: number; public_token: string }>('/paymob/create-link', {
     method: 'POST', token, body: { amount, client_name: 'عميل اختبار', client_phone: '0551234567', invoice_id: invoiceId },
   })
-  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.id}/pay`, {
+  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.public_token}/pay`, {
     method: 'POST', body: { email: 'customer@example.test', phone: '0551234567' },
   })
-  return { linkId: link.id, orderId: Number(pay.paymob_order_id) }
+  return { linkId: link.id, linkRef: link.public_token, orderId: Number(pay.paymob_order_id) }
 }
 
 async function openAs(browser: Browser, s: Session | null, path: string) {
@@ -117,14 +117,14 @@ test('a callback whose signature does not verify is confirmed with Paymob and th
 
 test('customer returning from checkout sees the confirmed payment right away and the invoice is paid', async ({ browser }) => {
   const inv = await newInvoice(admin.token, 75, 'رجوع')
-  const { linkId, orderId } = await linkWithCheckout(admin.token, 75, inv.id)
+  const { linkRef, orderId } = await linkWithCheckout(admin.token, 75, inv.id)
   const intentions = await (await fetch(`${FAKE_PAYMOB}/_control/intentions`)).json()
-  expect(intentions.find((i: any) => i.order_id === orderId).body.redirection_url).toMatch(new RegExp(`/pay/${linkId}$`))
+  expect(intentions.find((i: any) => i.order_id === orderId).body.redirection_url).toMatch(new RegExp(`/pay/${linkRef}$`))
 
   const tx = transaction(orderId, 7500)
   await paymobKnows(tx)
   // Exactly what Paymob appends to the redirection URL.
-  const page = await openAs(browser, null, `/pay/${linkId}?id=${tx.id}&order=${orderId}&success=true&pending=false&amount_cents=7500`)
+  const page = await openAs(browser, null, `/pay/${linkRef}?id=${tx.id}&order=${orderId}&success=true&pending=false&amount_cents=7500`)
   await expect(page.getByText('تم سداد الفاتورة بنجاح')).toBeVisible({ timeout: 15_000 })
 
   const fresh = await call<any>(`/invoices/${inv.id}?strict=1`, { token: admin.token })

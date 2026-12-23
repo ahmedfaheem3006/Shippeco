@@ -88,8 +88,8 @@ test('payment → invoice flips live, then exactly ONE receipt reaches the SMTP 
   await expect(modal).toContainText(inv.invoice_number)
   await expect(modal).toContainText('بانتظار الدفع')
 
-  const link = await call<{ id: number }>('/paymob/create-link', { method: 'POST', token: admin.token, body: { amount: 449, client_name: 'x', client_phone: '0551234567', invoice_id: inv.id } })
-  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.id}/pay`, { method: 'POST', body: { email: 'someone.else@evil.example', phone: '0551234567' } })
+  const link = await call<{ id: number; public_token: string }>('/paymob/create-link', { method: 'POST', token: admin.token, body: { amount: 449, client_name: 'x', client_phone: '0551234567', invoice_id: inv.id } })
+  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.public_token}/pay`, { method: 'POST', body: { email: 'someone.else@evil.example', phone: '0551234567' } })
   const tx = transaction(Number(pay.paymob_order_id), 44900)
   const t0 = Date.now()
   await sendWebhook(tx)
@@ -122,8 +122,8 @@ test('client without an e-mail: payment succeeds, staff see "بريد العمي
     method: 'POST', token: admin.token,
     body: { client_name: `عميل بلا بريد ${Date.now()}`, phone: '0551234568', total: 30, status: 'unpaid', invoice_date: new Date().toISOString().slice(0, 10), carrier: 'DHL' },
   })
-  const link = await call<{ id: number }>('/paymob/create-link', { method: 'POST', token: admin.token, body: { amount: 30, client_name: 'x', client_phone: '0551234568', invoice_id: inv.id } })
-  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.id}/pay`, { method: 'POST', body: { email: 'payer@gmail.com', phone: '0551234568' } })
+  const link = await call<{ id: number; public_token: string }>('/paymob/create-link', { method: 'POST', token: admin.token, body: { amount: 30, client_name: 'x', client_phone: '0551234568', invoice_id: inv.id } })
+  const pay = await call<{ paymob_order_id: string }>(`/paymob/public-link/${link.public_token}/pay`, { method: 'POST', body: { email: 'payer@gmail.com', phone: '0551234568' } })
   await sendWebhook(transaction(Number(pay.paymob_order_id), 3000))
   const page = await openAs(browser, admin, `/invoices?invoice=${inv.id}`)
   const modal = page.getByTestId('invoice-view-modal')

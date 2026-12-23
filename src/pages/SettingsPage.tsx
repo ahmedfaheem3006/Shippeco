@@ -5,6 +5,7 @@ import { useSettingsPage } from '../hooks/useSettingsPage';
 import type { UserRecord } from '../utils/models';
 import { openWhatsApp } from '../utils/whatsapp';
 import { useAuthStore } from '../hooks/useAuthStore';
+import { can } from '../utils/permissions';
 import {
   Settings, Smartphone, CreditCard, BookOpen,
   Users, Save, Link, Info,
@@ -472,6 +473,7 @@ export function SettingsPage() {
               </div>
               <span className="text-xs font-bold text-gray-400 bg-gray-100 dark:bg-slate-700 px-2.5 py-1 rounded-lg">{st.users.length} مستخدم</span>
             </div>
+            <UsersManagementEntry />
 
             {st.usersError && (
               <div className="text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-xl border border-red-200 dark:border-red-800/30 flex items-center gap-2">
@@ -529,5 +531,26 @@ export function SettingsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Entry to «الإعدادات ← إدارة المستخدمين» (staff + customer accounts, roles, permissions). */
+function UsersManagementEntry() {
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  if (!can(user, 'users.view')) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => navigate('/settings/users')}
+      data-testid="open-users-management"
+      className="w-full flex items-center justify-between gap-3 rounded-xl border border-indigo-200 dark:border-indigo-800/40 bg-indigo-50 dark:bg-indigo-900/20 px-4 py-3 text-start hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-colors"
+    >
+      <span>
+        <span className="block text-sm font-bold text-indigo-800 dark:text-indigo-200">إدارة المستخدمين</span>
+        <span className="block text-xs text-indigo-600/80 dark:text-indigo-300/80">الموظفون وحسابات العملاء والأدوار والصلاحيات والإحصاءات</span>
+      </span>
+      <span className="text-xs font-bold text-white bg-indigo-600 rounded-lg px-3 py-1.5">فتح</span>
+    </button>
   );
 }

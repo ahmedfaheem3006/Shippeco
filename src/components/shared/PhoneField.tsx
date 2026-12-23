@@ -13,6 +13,13 @@ type Props = {
   rawValue: string
   onRawChange: (raw: string, result: ParsedPhoneResult) => void
   inputRef?: (el: HTMLInputElement | null) => void
+  /** Interface language of the surrounding form (default Arabic). */
+  lang?: 'ar' | 'en'
+}
+
+const PHONE_TEXT = {
+  ar: { search: 'ابحث بالاسم أو المفتاح...', none: 'لا توجد نتائج' },
+  en: { search: 'Search by name or code...', none: 'No results' },
 }
 
 function normalize(text: string) {
@@ -27,7 +34,8 @@ function normalize(text: string) {
  *  start corners and the number input's end corners (rounded-s-xl /
  *  rounded-e-xl), so the dropdown panel is free to render at a normal
  *  absolute position with its own z-index, and is never cut off. */
-export function PhoneField({ id, label, required, error, country, onCountryChange, rawValue, onRawChange, inputRef }: Props) {
+export function PhoneField({ id, label, required, error, country, onCountryChange, rawValue, onRawChange, inputRef, lang = 'ar' }: Props) {
+  const text = PHONE_TEXT[lang]
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [openUpward, setOpenUpward] = useState(false)
@@ -132,7 +140,7 @@ export function PhoneField({ id, label, required, error, country, onCountryChang
         {open && (
           <div
             role="listbox"
-            dir="rtl"
+            dir={lang === 'en' ? 'ltr' : 'rtl'}
             className={`absolute z-50 w-72 max-w-[90vw] bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden flex flex-col ${
               openUpward ? 'bottom-full mb-2' : 'top-full mt-2'
             } left-0`}
@@ -144,7 +152,7 @@ export function PhoneField({ id, label, required, error, country, onCountryChang
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ابحث بالاسم أو المفتاح..."
+                placeholder={text.search}
                 className="w-full bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400"
               />
             </div>
@@ -161,16 +169,16 @@ export function PhoneField({ id, label, required, error, country, onCountryChang
                       setOpen(false)
                       triggerRef.current?.focus()
                     }}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm text-right transition-colors ${
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm text-start transition-colors ${
                       c.iso === country ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-gray-700 hover:bg-gray-50'
                     }`}
                   >
-                    <span>{c.nameAr}</span>
+                    <span>{lang === 'en' ? c.nameEn : c.nameAr}</span>
                     <span className="text-gray-400" dir="ltr">{c.dialCode}</span>
                   </button>
                 ))
               ) : (
-                <div className="p-3 text-center text-sm text-gray-400">لا توجد نتائج</div>
+                <div className="p-3 text-center text-sm text-gray-400">{text.none}</div>
               )}
             </div>
           </div>

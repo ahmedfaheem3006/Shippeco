@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { toWesternDigits } from '../../../utils/countries'
+import { useJourney } from '../../../content/journeyI18n'
 
 export function FieldError({ id, error }: { id: string; error?: string }) {
   if (!error) return null
   return (
-    <span id={`${id}-error`} className="flex items-center gap-1 text-xs font-bold text-red-600">
+    <span id={`${id}-error`} className="shp-field-msg flex items-center gap-1 text-xs font-bold text-red-600">
       <AlertCircle size={12} aria-hidden="true" />
       {error}
     </span>
@@ -25,7 +26,7 @@ const okBorder = 'border-gray-200 focus:ring-indigo-500/40 focus:border-indigo-4
 const errBorder = 'border-red-300 focus:ring-red-500/40 focus:border-red-400'
 
 export function TextField({
-  id, label, value, onChange, error, required, placeholder, autoComplete, dir, multiline,
+  id, label, value, onChange, error, required, placeholder, autoComplete, dir, multiline, maxLength,
 }: {
   id: string
   label: string
@@ -37,11 +38,13 @@ export function TextField({
   autoComplete?: string
   dir?: 'ltr' | 'rtl'
   multiline?: boolean
+  maxLength?: number
 }) {
   const common = {
     id,
     value,
     placeholder,
+    maxLength,
     autoComplete,
     dir,
     'aria-invalid': error ? true : undefined,
@@ -65,7 +68,7 @@ export function TextField({
   )
 }
 
-/** Decimal input with a fixed unit shown inside the field (e.g. "كجم"),
+/** Decimal input with a fixed unit shown inside the field (e.g. "كجم" / "kg"),
  *  LTR digits, Arabic-Indic digits converted as they're typed. */
 export function NumberUnitField({
   id, label, unit, value, onChange, error, required,
@@ -98,7 +101,7 @@ export function NumberUnitField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
         />
-        <span className="shrink-0 flex items-center px-3 rounded-e-xl border-s border-gray-200 bg-gray-100 text-xs font-bold text-gray-600" dir="rtl">
+        <span className="shrink-0 flex items-center px-3 rounded-e-xl border-s border-gray-200 bg-gray-100 text-xs font-bold text-gray-600">
           {unit}
         </span>
       </div>
@@ -113,9 +116,10 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 
 /** Visually hidden honeypot input — real visitors never see or fill it. */
 export function Honeypot({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const t = useJourney()
   return (
     <div style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0,0,0,0)' }} aria-hidden="true">
-      <label htmlFor="website">اتركه فارغًا</label>
+      <label htmlFor="website">{t.honeypotLabel}</label>
       <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   )

@@ -4,7 +4,7 @@ import packingDesktop from '../../assets/landing/packing-preparation-desktop.web
 import deliveryFallback from '../../assets/image 1.png'
 import deliveryMobile from '../../assets/landing/customer-delivery-mobile.webp'
 import deliveryDesktop from '../../assets/landing/customer-delivery-desktop.webp'
-import { SHIPMENT_DETAILS_SECTION, CUSTOMER_EXPERIENCE_SECTION } from '../../content/landingPageContent'
+import { useLanding } from '../../content/landingI18n'
 
 function AlternatingRow({
   title,
@@ -40,7 +40,7 @@ function AlternatingRow({
     </div>
   )
   const textBlock = (
-    <div className="flex-1 text-center md:text-right shp-reveal" style={{ transitionDelay: '0.08s' }}>
+    <div className="flex-1 text-center md:text-start shp-reveal" style={{ transitionDelay: '0.08s' }}>
       <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900">{title}</h3>
       <p className="mt-3 text-gray-600 leading-relaxed max-w-md mx-auto md:mx-0">{description}</p>
     </div>
@@ -57,6 +57,7 @@ function AlternatingRow({
 }
 
 export function LandingShipmentDetailsSections() {
+  const { shipmentDetails: SHIPMENT_DETAILS_SECTION, customerExperience: CUSTOMER_EXPERIENCE_SECTION, lang } = useLanding()
   return (
     <section className="max-w-6xl mx-auto px-5 py-16 md:py-20 flex flex-col gap-16 md:gap-24">
       <AlternatingRow
@@ -65,7 +66,7 @@ export function LandingShipmentDetailsSections() {
         imageFallback={packingFallback}
         imageMobile={packingMobile}
         imageDesktop={packingDesktop}
-        imageAlt="صورة توضيحية لتجهيز وتغليف شحنة"
+        imageAlt={lang === 'ar' ? 'صورة توضيحية لتجهيز وتغليف شحنة' : 'Illustration: preparing and packing a shipment'}
         imageOnRight={false}
       />
       <AlternatingRow
@@ -74,7 +75,7 @@ export function LandingShipmentDetailsSections() {
         imageFallback={deliveryFallback}
         imageMobile={deliveryMobile}
         imageDesktop={deliveryDesktop}
-        imageAlt="صورة توضيحية لتسليم طرد للعميل"
+        imageAlt={lang === 'ar' ? 'صورة توضيحية لتسليم طرد للعميل' : 'Illustration: delivering a parcel to a customer'}
         imageOnRight
       />
     </section>

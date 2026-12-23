@@ -2,6 +2,8 @@ import React, { useEffect } from 'react'
 import { PAYMENT_EVENTS, useRealtimeRefresh } from '../hooks/useRealtimeRefresh'
 import { useNavigate } from 'react-router-dom'
 import { useDashboardPage } from '../hooks/useDashboardPage'
+import { useAuthStore } from '../hooks/useAuthStore'
+import { can } from '../utils/permissions'
 import {
   Package, DollarSign, CheckCircle2, AlertCircle, AlertTriangle,
   CreditCard, TrendingUp, BarChart2, TrendingDown, RefreshCw,
@@ -326,6 +328,8 @@ function RevenueBreakdown({ kpis }: { kpis: any }) {
 export function DashboardPage() {
   const nav = useNavigate()
   const dash = useDashboardPage()
+  // Profit / margin / losing shipments: only for accounts with profit.view (the server omits them otherwise).
+  const showProfit = can(useAuthStore((s) => s.user), 'profit.view')
   const { refresh } = dash
 
   useEffect(() => { void refresh() }, [refresh])
@@ -426,7 +430,7 @@ export function DashboardPage() {
       </div>
 
       {/* KPI Row 3: Profit */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {showProfit && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <KpiCard title="إجمالي الربح" value={dash.cards.profit.value} detail={dash.cards.profit.detail} icon={TrendingUp} colorClass={dash.cards.profit.value.startsWith('-') ? 'text-red-600 dark:text-red-400' : dash.cards.profit.value === '—' ? 'text-gray-400 dark:text-slate-500' : 'text-green-600 dark:text-green-400'} bgClass={dash.cards.profit.value.startsWith('-') ? 'bg-red-50 dark:bg-red-900/20' : 'bg-green-50 dark:bg-green-900/20'}>
           {dash.cards.profit.value === '—' && (
             <p className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-900/20 px-2 py-1 rounded-lg">⚠ لا توجد بيانات تكلفة DHL</p>
@@ -438,7 +442,7 @@ export function DashboardPage() {
           )}
         </KpiCard>
         <KpiCard title="فواتير خاسرة" value={dash.cards.losing.value} detail={dash.cards.losing.detail} icon={TrendingDown} colorClass="text-red-600 dark:text-red-400" bgClass="bg-red-50 dark:bg-red-900/20" />
-      </div>
+      </div>}
 
       {/* 
         ======== HIDDEN DASHBOARD SECTIONS ========

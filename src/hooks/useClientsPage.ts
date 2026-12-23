@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { clientService } from "../services/clientService";
+import { unifiedService } from "../services/unifiedService";
+import { useRealtimeRefresh, PAYMENT_EVENTS } from "./useRealtimeRefresh";
 import {
   type ClientsSummaryResponse,
   type ClientProfileResponse,
@@ -214,6 +216,51 @@ export function useClientsPage() {
     [clientService],
   );
 
+  /**
+   * Re-read the open profile in place (no spinner, no blanking) — used after
+   * a payment lands so balances and invoice badges update without a reload.
+   */
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedIdRef.current = selectedClientId;
+  }, [selectedClientId]);
+  const reloadProfile = useCallback(async () => {
+    const id = selectedIdRef.current;
+    if (!id) return;
+    unifiedService.invalidateCache();
+    try {
+      const data = await clientService.getClientProfile(id);
+      if (selectedIdRef.current === id) setProfile(data);
+    } catch {
+      /* keep what is on screen; the next event or poll retries */
+    }
+  }, [clientService]);
+
+  /** Same for the list + summary cards: refresh silently in the background. */
+  const listArgsRef = useRef({ page, limit, listParams });
+  useEffect(() => {
+    listArgsRef.current = { page, limit, listParams };
+  });
+  const reloadListSilently = useCallback(async () => {
+    try {
+      const { page: p, limit: l, listParams: lp } = listArgsRef.current;
+      const [statsRes, summaryRes] = await Promise.all([
+        clientService.getClients({ page: p, limit: l, ...lp }),
+        clientService.getClientSummary(),
+      ]);
+      setClientsData(statsRes);
+      setSummary(summaryRes);
+    } catch {
+      /* background refresh only */
+    }
+  }, [clientService]);
+
+  // A payment / invoice change anywhere → refresh what this page shows.
+  useRealtimeRefresh(PAYMENT_EVENTS, () => {
+    if (selectedIdRef.current) void reloadProfile();
+    void reloadListSilently();
+  }, 400);
+
   const closeProfile = useCallback(() => {
     setShowProfile(false);
     setSelectedClientId(null);
@@ -396,6 +443,7 @@ export function useClientsPage() {
     profile,
     showProfile,
     selectedClientId,
+    reloadProfile,
 
     // Filters
     search,

@@ -13,6 +13,7 @@ import shippecLogo from '../../assets/shippec.jpeg';
 import { useNotifications } from '../../hooks/useNotifications';
 import { resolveNotificationTarget } from '../../utils/notificationTarget';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useStaffSessionRefresh } from '../../hooks/useStaffSessionRefresh';
 
 /* ═══ Notification type → icon (destination: utils/notificationTarget) ═══ */
 const NOTIF_CONFIG: Record<string, {
@@ -62,6 +63,7 @@ function timeAgo(dateStr: string): string {
 }
 
 export function AppLayout() {
+  useStaffSessionRefresh();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -242,7 +244,7 @@ export function AppLayout() {
                                   </p>
                                 </div>
                                 {n.message && (
-                                  <p className={`text-[11px] ${n.type === 'invoice_loss' ? 'line-clamp-3' : 'line-clamp-2'} leading-relaxed ${
+                                  <p className={`text-[11px] whitespace-pre-line ${n.type === 'payment_received' ? 'line-clamp-4' : n.type === 'invoice_loss' ? 'line-clamp-3' : 'line-clamp-2'} leading-relaxed ${
                                     n.is_read
                                       ? 'text-gray-400 dark:text-gray-500'
                                       : 'text-gray-600 dark:text-gray-300'

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Search, X, ChevronDown, AlertCircle } from 'lucide-react'
 import { COUNTRIES } from '../../../utils/countries'
+import { useJourney } from '../../../content/journeyI18n'
 
 type Props = {
   id: string
@@ -18,6 +19,8 @@ function normalize(text: string) {
  *  panel is absolutely positioned with its own z-index and no clipping
  *  ancestor, so it floats over the rest of the journey card. */
 export function CountryPicker({ id, label, value, onChange, error }: Props) {
+  const t = useJourney()
+  const en = t.lang === 'en'
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
@@ -97,11 +100,11 @@ export function CountryPicker({ id, label, value, onChange, error }: Props) {
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-describedby={error ? `${id}-error` : undefined}
-          className="flex-1 min-w-0 text-right px-4 py-3"
+          className="flex-1 min-w-0 text-start px-4 py-3"
         >
           <span className="block text-xs font-bold text-gray-500">{label}</span>
           <span className={`block mt-0.5 text-base font-bold truncate ${selected ? 'text-indigo-600' : 'text-gray-400 font-medium'}`}>
-            {selected ? selected.nameAr : 'ابحث عن دولة'}
+            {selected ? (en ? selected.nameEn : selected.nameAr) : t.country.placeholder}
           </span>
         </button>
         {selected ? (
@@ -109,7 +112,7 @@ export function CountryPicker({ id, label, value, onChange, error }: Props) {
             type="button"
             onClick={() => onChange('')}
             className="p-3 text-gray-400 hover:text-gray-700 rounded-lg"
-            aria-label={`مسح ${label}`}
+            aria-label={t.country.clearAria(label)}
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -130,8 +133,8 @@ export function CountryPicker({ id, label, value, onChange, error }: Props) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث بالاسم العربي أو الإنجليزي"
-              aria-label={`بحث: ${label}`}
+              placeholder={t.country.searchPlaceholder}
+              aria-label={t.country.searchAria(label)}
               className="w-full bg-transparent text-sm text-gray-900 outline-none placeholder:text-gray-400 py-1.5"
             />
           </div>
@@ -144,16 +147,16 @@ export function CountryPicker({ id, label, value, onChange, error }: Props) {
                   role="option"
                   aria-selected={c.iso === value}
                   onClick={() => choose(c.iso)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm text-right transition-colors focus:outline-none focus:bg-indigo-50 ${
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm text-start transition-colors focus:outline-none focus:bg-indigo-50 ${
                     c.iso === value ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-gray-700 hover:bg-gray-50'
                   }`}
                 >
-                  <span>{c.nameAr}</span>
-                  <span className="text-xs text-gray-400" dir="ltr">{c.nameEn}</span>
+                  <span>{en ? c.nameEn : c.nameAr}</span>
+                  <span className="text-xs text-gray-400" dir={en ? 'rtl' : 'ltr'} lang={en ? 'ar' : 'en'}>{en ? c.nameAr : c.nameEn}</span>
                 </button>
               ))
             ) : (
-              <div className="p-3 text-center text-sm text-gray-400">لا توجد نتائج — يمكنك اختيار «تواصلوا معي» بالأسفل</div>
+              <div className="p-3 text-center text-sm text-gray-400">{t.country.noResults}</div>
             )}
           </div>
         </div>

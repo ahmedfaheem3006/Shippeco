@@ -26,15 +26,17 @@ interface CheckoutResult {
 interface PublicLinkDetails {
   id: number;
   client_name: string;
-  client_phone: string;
   amount: number | string;
   description: string;
   status: string;
-  invoice_id?: number;
-  invoice_ids?: number[];
   invoice_info?: InvoiceInfo;
   paymob_order_id?: string | null;
   checkout_result?: CheckoutResult | null;
+  /** Combined links: 'group', a PG-… reference and the invoices it pays. */
+  kind?: string | null;
+  reference?: string | null;
+  expires_at?: string | null;
+  invoices?: Array<{ invoice_number: string | null; amount: number | string }>;
 }
 
 /**
@@ -109,7 +111,6 @@ export function PublicPayPage() {
         if (cancelled) return
         if (!data) { setLoadError('رابط الدفع هذا غير صحيح أو غير موجود.'); return }
         setLink(data)
-        if (data.client_phone && !/^(966)?0?500000000$/.test(data.client_phone)) setPhone((p) => p || data.client_phone)
       } catch (err: unknown) {
         if (!cancelled) setLoadError(err instanceof ApiError && err.status === 404 ? 'رابط الدفع هذا غير صحيح أو غير موجود.' : 'تعذّر تحميل تفاصيل الدفع. تحقق من الاتصال ثم أعد تحميل الصفحة.')
       } finally {
@@ -341,13 +342,33 @@ export function PublicPayPage() {
     )
   }
 
+  // Expired or cancelled (e.g. replaced by a newer link): nothing to pay here.
+  if (link.status === 'expired' || link.status === 'cancelled') {
+    return (
+      <Shell>
+        <Card>
+          <div className="text-center space-y-5" data-testid="pay-link-closed">
+            <IconBadge tone="amber"><Clock size={34} /></IconBadge>
+            <h1 className="text-2xl font-black text-white">{link.status === 'expired' ? 'انتهت صلاحية رابط الدفع' : 'تم إلغاء رابط الدفع'}</h1>
+            <p className="text-gray-400 text-sm leading-relaxed">
+              لم يعد هذا الرابط صالحاً للدفع ولم يُخصم منه أي مبلغ. تواصل مع فريق شيب بيك للحصول على رابط جديد بالمبلغ المحدّث.
+            </p>
+            <a href="https://shippec.com" className="inline-flex items-center justify-center w-full py-4 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-2xl transition-all">
+              الذهاب للموقع الرئيسي
+            </a>
+          </div>
+        </Card>
+      </Shell>
+    )
+  }
+
   // ── The form: e-mail + phone → one click → Paymob ──
   const showEmailError = emailTouched && email.trim() !== '' && !emailValid
   return (
     <Shell>
       <div className="text-center mb-6">
         <img src={shippecLogo} alt="ShipPec" className="h-16 w-auto max-w-[180px] object-contain rounded-2xl p-1 bg-white shadow-2xl mx-auto mb-3" />
-        <h1 className="text-xl sm:text-2xl font-black text-white">سداد فاتورة ShipPec</h1>
+        <h1 className="text-xl sm:text-2xl font-black text-white">{link.invoices && link.invoices.length > 1 ? `سداد ${link.invoices.length} فواتير ShipPec` : 'سداد فاتورة ShipPec'}</h1>
         <p className="text-gray-400 text-xs mt-1">دفع آمن عبر بوابة Paymob</p>
       </div>
 
@@ -502,6 +523,20 @@ function Summary({ link, showReference }: { link: PublicLinkDetails; showReferen
     <div className="space-y-2.5 bg-slate-950/40 p-4 rounded-xl border border-slate-800 text-sm text-right">
       <Row label="العميل" value={link.client_name} />
       <Row label="البيان" value={link.description} />
+      {link.reference && <Row label="مرجع الرابط" value={link.reference} mono />}
+      {link.invoices && link.invoices.length > 1 && (
+        <div className="space-y-1.5" data-testid="pay-group-invoices">
+          <span className="text-gray-500">الفواتير المشمولة ({link.invoices.length})</span>
+          <ul className="space-y-1">
+            {link.invoices.map((inv, i) => (
+              <li key={`${inv.invoice_number}-${i}`} className="flex justify-between gap-3 text-white">
+                <span className="font-mono font-bold">{inv.invoice_number || '—'}</span>
+                <span className="font-mono" dir="ltr">{formatSAR(inv.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {link.invoice_info && <Row label="رقم الفاتورة" value={link.invoice_info.invoice_number} mono />}
       {link.invoice_info?.awb && (
         <div className="flex justify-between gap-3">

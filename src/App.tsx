@@ -1,12 +1,16 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { canSupport } from './utils/support'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AppLayout } from './components/AppLayout/AppLayout'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { useAuthStore } from './hooks/useAuthStore'
 import { SocketProvider } from './contexts/SocketContext'
 import { Toaster } from 'react-hot-toast'
 import { PublicHomePage } from './pages/PublicHomePage'
+import { RequireCustomer } from './customer/RequireCustomer'
+import { NavigationBridge } from './customer/NavigationBridge'
+import { can, type Permission } from './utils/permissions'
+import { AccessDenied } from './components/AccessDenied'
 
 // Route-level code splitting: the public homepage ("/") — the one page a
 // crawler or a first-time visitor actually loads cold — has no business
@@ -39,6 +43,20 @@ const CreateShipmentPage = lazy(() => import('./pages/CreateShipmentPage').then(
 const CreateShipmentConfirmationPage = lazy(() => import('./pages/CreateShipmentConfirmationPage').then((m) => ({ default: m.CreateShipmentConfirmationPage })))
 const AllShipmentsPage = lazy(() => import('./pages/AllShipmentsPage').then((m) => ({ default: m.AllShipmentsPage })))
 const SupportCenterPage = lazy(() => import('./pages/SupportCenterPage').then((m) => ({ default: m.SupportCenterPage })))
+const UsersManagementPage = lazy(() => import('./pages/UsersManagementPage').then((m) => ({ default: m.UsersManagementPage })))
+// Public customer area (separate session from the ERP staff session).
+const customerAuth = () => import('./customer/CustomerAuthPages')
+const customerAccount = () => import('./customer/CustomerAccountPages')
+const CustomerLoginPage = lazy(() => customerAuth().then((m) => ({ default: m.CustomerLoginPage })))
+const CustomerRegisterPage = lazy(() => customerAuth().then((m) => ({ default: m.CustomerRegisterPage })))
+const ForgotPasswordPage = lazy(() => customerAuth().then((m) => ({ default: m.ForgotPasswordPage })))
+const ResetPasswordPage = lazy(() => customerAuth().then((m) => ({ default: m.ResetPasswordPage })))
+const VerifyEmailPage = lazy(() => customerAuth().then((m) => ({ default: m.VerifyEmailPage })))
+const CustomerAccountLayout = lazy(() => customerAccount().then((m) => ({ default: m.CustomerAccountLayout })))
+const AccountOverviewPage = lazy(() => customerAccount().then((m) => ({ default: m.AccountOverviewPage })))
+const AccountShipmentsPage = lazy(() => customerAccount().then((m) => ({ default: m.AccountShipmentsPage })))
+const AccountInvoicesPage = lazy(() => customerAccount().then((m) => ({ default: m.AccountInvoicesPage })))
+const AccountSettingsPage = lazy(() => customerAccount().then((m) => ({ default: m.AccountSettingsPage })))
 
 function RouteFallback() {
   return (
@@ -48,15 +66,31 @@ function RouteFallback() {
   )
 }
 
+// Staff (ERP) routes. Unauthenticated → the private staff login, keeping the
+// requested page as ?next= (validated again by safeStaffRedirect after login).
 function RequireAuth({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user)
+  const location = useLocation()
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    const next = `${location.pathname}${location.search}`
+    return <Navigate to={`/emploginid?next=${encodeURIComponent(next)}`} replace />
   }
 
   return <>{children}</>
 }
+
+// Page-level permission gate (any of `perms`). The Backend enforces the same
+// permission on every endpoint the page calls; this only avoids showing a
+// page whose requests would all be refused.
+function RequirePermission({ perms, children }: { perms: Permission[]; children: ReactNode }) {
+  const user = useAuthStore((s) => s.user)
+  if (!user) return <Navigate to="/emploginid" replace />
+  if (!perms.some((p) => can(user, p))) return <AccessDenied />
+  return <>{children}</>
+}
+
+const gate = (perms: Permission[], el: ReactNode) => <RequirePermission perms={perms}>{el}</RequirePermission>
 
 // Same permission the Backend enforces on the quote-requests review
 // endpoints (requireRole('admin', 'manager') in quoteRequests.routes.ts).
@@ -150,11 +184,31 @@ function App() {
         )}
       </Toaster>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <NavigationBridge>
       <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/" element={<PublicHomePage />} />
-        <Route path="/login" element={<LoginPage />} />
+        {/* Customers: public login / registration. Staff: private, unlinked, noindex login. */}
+        <Route path="/login" element={<CustomerLoginPage />} />
+        <Route path="/register" element={<CustomerRegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/emploginid" element={<LoginPage />} />
         <Route path="/pay/:id" element={<PublicPayPage />} />
+
+        <Route
+          element={
+            <RequireCustomer>
+              <CustomerAccountLayout />
+            </RequireCustomer>
+          }
+        >
+          <Route path="/account" element={<AccountOverviewPage />} />
+          <Route path="/account/shipments" element={<AccountShipmentsPage />} />
+          <Route path="/account/invoices" element={<AccountInvoicesPage />} />
+          <Route path="/account/settings" element={<AccountSettingsPage />} />
+        </Route>
 
         <Route
           element={
@@ -163,24 +217,25 @@ function App() {
             </RequireAuth>
           }
         >
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/invoices" element={<InvoicesPage />} />
-          <Route path="/new-invoice" element={<NewInvoicePage />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/clients" element={<ClientsPage />} />
+          <Route path="/dashboard" element={gate(['dashboard.view'], <DashboardPage />)} />
+          <Route path="/invoices" element={gate(['invoices.view'], <InvoicesPage />)} />
+          <Route path="/new-invoice" element={gate(['invoices.create'], <NewInvoicePage />)} />
+          <Route path="/reports" element={gate(['reports.view'], <ReportsPage />)} />
+          <Route path="/clients" element={gate(['clients.view'], <ClientsPage />)} />
           <Route path="/collection-model" element={<CollectionModelPage />} />
-          <Route path="/expenses" element={<ExpensesPage />} />
-          <Route path="/calculator" element={<CalculatorPage />} />
-          <Route path="/reconcile" element={<ReconcilePage />} />
-          <Route path="/invoice-template" element={<InvoiceTemplatePage />} />
-          <Route path="/paymob-links" element={<PaymobLinksPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/profit-report" element={<ProfitReportPage />} />
-          <Route path="/audit-log" element={<AuditLogPage />} />
+          <Route path="/expenses" element={gate(['expenses.view'], <ExpensesPage />)} />
+          <Route path="/calculator" element={gate(['calculator.use'], <CalculatorPage />)} />
+          <Route path="/reconcile" element={gate(['reconciliation.manage'], <ReconcilePage />)} />
+          <Route path="/invoice-template" element={gate(['templates.manage'], <InvoiceTemplatePage />)} />
+          <Route path="/paymob-links" element={gate(['payment_links.view'], <PaymobLinksPage />)} />
+          <Route path="/settings" element={gate(['settings.view'], <SettingsPage />)} />
+          <Route path="/settings/users" element={gate(['users.view'], <UsersManagementPage />)} />
+          <Route path="/profit-report" element={gate(['profit.view'], <ProfitReportPage />)} />
+          <Route path="/audit-log" element={gate(['audit.view'], <AuditLogPage />)} />
           <Route path="/wa-templates" element={<WaTemplatesPage />} />
           <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/shipment-tracking" element={<ShipmentTrackingPage />} />
-          <Route path="/shipment-tracking/:awb" element={<ShipmentTrackingDetailsPage />} />
+          <Route path="/shipment-tracking" element={gate(['shipment_tracking.view'], <ShipmentTrackingPage />)} />
+          <Route path="/shipment-tracking/:awb" element={gate(['shipment_tracking.view'], <ShipmentTrackingDetailsPage />)} />
           <Route path="/create-shipment" element={<CreateShipmentPage />} />
           {/* sub-pages of «إنشاء شحنة» (the module stays selected): the post-create confirmation and All Shipments */}
           <Route path="/create-shipment/success/:id" element={<CreateShipmentConfirmationPage />} />
@@ -210,6 +265,7 @@ function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       </Suspense>
+      </NavigationBridge>
     </BrowserRouter>
   </SocketProvider>
   )

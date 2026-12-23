@@ -24,6 +24,7 @@ import { SearchableSelect } from '../components/shared/SearchableSelect'
 import { QuickAddCustomerModal, type CreatedCustomer } from '../components/shared/QuickAddCustomerModal'
 import { useAuthStore } from '../hooks/useAuthStore'
 import { canCreateCustomer } from '../utils/customerPermissions'
+import { can } from '../utils/permissions'
 import { toast } from 'react-hot-toast'
 
 type CalcKind = 'economy' | 'local' | 'import' | 'export'
@@ -122,7 +123,11 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
   const [surchargesState, setSurchargesState] = useState<Record<string, boolean>>({})
   const priceRef = useRef<HTMLInputElement | null>(null)
   // quick add customer: only the roles the Backend lets create customers (POST /clients)
-  const canAddCustomer = canCreateCustomer(useAuthStore((s) => s.user?.role))
+  const sessionUser = useAuthStore((s) => s.user)
+  const canAddCustomer = canCreateCustomer(sessionUser?.role)
+  // Carrier cost / margin are internal: shown and typed only with costs.view.
+  // (A new invoice still stores the calculator's cost — write-only — so profit stays complete.)
+  const showCosts = can(sessionUser, 'costs.view')
   const [addCustomerOpen, setAddCustomerOpen] = useState(false)
   // the saved customer becomes the invoice customer (by id); every other field is left as typed
   const selectCreatedCustomer = useCallback((c: CreatedCustomer) => {
@@ -304,13 +309,14 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
       final_weight: Number(calcWeight).toFixed(2),
       dimensions: dimsStr,
       details: detailsLines.join('\n'),
-      notes: adminNotes,
+      // the cost breakdown goes into notes (read by everyone who can see the invoice) only for finance users
+      ...(showCosts ? { notes: adminNotes } : {}),
       itemType: 'شحن دولي',
       carrier: 'DHL Express'
     }))
     setMode('calc')
     setStep(2)
-  }, [calcResult, calcWeight, calcLength, calcWidth, calcHeight, calcQty, legacyService, routeFromValue, routeToValue, calcDimUnit, surchargesState])
+  }, [calcResult, calcWeight, calcLength, calcWidth, calcHeight, calcQty, legacyService, routeFromValue, routeToValue, calcDimUnit, surchargesState, showCosts])
 
   const handleSave = useCallback(async (asDraft: boolean) => {
     if (saving) return
@@ -623,6 +629,7 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
                     <span className={styles.calcResultValue}>Zone {calcResult.zoneLabel}</span>
                     <span className={styles.calcResultLabel}>وزن المحاسبة</span>
                     <span className={styles.calcResultValue} dir="ltr">{calcResult.chargeableWeight} kg</span>
+                    {showCosts && <>
                     <span className={styles.calcResultLabel}>تكلفة DHL الأساسية</span>
                     <span className={styles.calcResultValue}>{calcResult.baseRate.toFixed(2)} ر.س</span>
                     <span className={styles.calcResultLabel}>رسوم الوقود ({calcResult.fuelPct}%)</span>
@@ -631,6 +638,7 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
                     <span className={styles.calcResultValue} style={{ color: '#16a34a' }}>+{calcResult.goGreen.toFixed(2)} ر.س</span>
                     <span className={styles.calcResultLabel}>صافي الربح المُقدر ({calcResult.profitPct}%)</span>
                     <span className={styles.calcResultValue} style={{ color: '#6366f1' }}>+{calcResult.markup.toFixed(2)} ر.س</span>
+                    </>}
                   </div>
 
                   <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-xl p-4 text-center mt-4">
@@ -936,10 +944,10 @@ function NewInvoiceForm({ copyFrom }: { copyFrom: string | null }) {
               <label className={styles.fieldLabel}><Banknote size={12} /> القيمة النهائية (ر.س)</label>
               <input ref={priceRef} className={`${styles.fieldInput} ${styles.fieldMono}`} value={draft.price} onChange={(e) => setDraft((p) => ({ ...p, price: e.target.value }))} placeholder="0.00" dir="ltr" style={{ textAlign: 'left' }} />
             </div>
-            <div className={styles.field}>
+            {showCosts && <div className={styles.field}>
               <label className={styles.fieldLabel}><Banknote size={12} /> تكلفة الناقل الأصلية</label>
               <input className={`${styles.fieldInput} ${styles.fieldMono}`} value={draft.dhlCost} onChange={(e) => setDraft((p) => ({ ...p, dhlCost: e.target.value }))} placeholder="0.00" dir="ltr" style={{ textAlign: 'left' }} />
-            </div>
+            </div>}
             <div className={styles.field}>
               <label className={styles.fieldLabel}><Calendar size={12} /> تاريخ الفاتورة</label>
               <input type="date" className={`${styles.fieldInput} ${styles.fieldMono}`} value={draft.date} onChange={(e) => setDraft((p) => ({ ...p, date: e.target.value }))} dir="ltr" style={{ textAlign: 'left' }} />

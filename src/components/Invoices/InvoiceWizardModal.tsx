@@ -14,6 +14,7 @@ import { SearchableClientInput } from '../shared/SearchableClientInput'
 import { ReceiptAttachmentsField } from './ReceiptAttachmentsField'
 import { invoiceService } from '../../services/invoiceService'
 import { useAuthStore } from '../../hooks/useAuthStore'
+import { can } from '../../utils/permissions'
 
 type Prefill = {
   price?: string
@@ -112,7 +113,9 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
   const [existingReceipts, setExistingReceipts] = useState<InvoiceReceipt[]>([])
   const [pendingReceiptFiles, setPendingReceiptFiles] = useState<File[]>([])
   const user = useAuthStore((s) => s.user)
-  const canReversePayment = user?.role === 'admin' || user?.role === 'accountant'
+  // Carrier cost / margin: shown and typed only with costs.view (a new invoice still stores the calculator's cost, write-only).
+  const showCosts = can(user, 'costs.view')
+  const canReversePayment = can(user, 'payments.reverse')
   const [reversalReason, setReversalReason] = useState('')
   const [reversalConfirmOpen, setReversalConfirmOpen] = useState(false)
   const [pendingSaveOptions, setPendingSaveOptions] = useState<{ asDraft: boolean } | null>(null)
@@ -449,7 +452,8 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                     weight: round2(chargeW).toFixed(2),
                     final_weight: Number(calcWeight).toFixed(2),
                     details: detailsLines.join('\n'),
-                    notes: adminNotes,
+                    // cost breakdown in notes (visible to every reader of the invoice) only for finance users
+                    ...(showCosts ? { notes: adminNotes } : {}),
                     itemType: 'شحن دولي',
                     carrier: 'DHL Express'
                   }))
@@ -465,6 +469,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                   <div className="grid grid-cols-[1fr_auto] gap-y-3 gap-x-4 text-xs">
                     <div className="text-gray-500 dark:text-gray-400 font-bold">الزون الجغرافي</div>
                     <div className="font-mono font-bold text-gray-900 dark:text-white">Zone {calcResult.zoneLabel}</div>
+                    {showCosts && <>
                     <div className="text-gray-500 dark:text-gray-400 font-bold">تكلفة DHL الاستخراجية</div>
                     <div className="font-mono font-bold text-gray-900 dark:text-white">{calcResult.baseRate.toFixed(2)} ر.س</div>
                     <div className="text-gray-500 dark:text-gray-400 font-bold">رسوم وأعباء الوقود</div>
@@ -473,6 +478,7 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                     <div className="font-mono font-bold text-green-600 dark:text-green-400">+{calcResult.goGreen.toFixed(2)} ر.س</div>
                     <div className="text-gray-500 dark:text-gray-400 font-bold">صافي الربح المُقدر التشغيلي</div>
                     <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400">+{calcResult.markup.toFixed(2)} ر.س</div>
+                    </>}
                     <div className="border-t border-gray-200 dark:border-slate-700 col-span-2 mt-1 pt-2 grid grid-cols-[1fr_auto] gap-4">
                        <div className="text-gray-900 dark:text-white font-bold">السعر النهائي المقدم للعميل</div>
                        <div className="font-mono font-black text-yellow-600 dark:text-yellow-500 text-lg">{calcResult.total.toFixed(2)} ر.س</div>
@@ -540,10 +546,10 @@ export function InvoiceWizardModal({ open, onClose, onSave, prefill, title, init
                    <input ref={priceRef} className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-yellow-600 dark:text-yellow-500 font-bold focus:ring-2 focus:ring-gold/50 text-left outline-none" value={draft.price} onChange={(e) => setDraft((p) => ({ ...p, price: e.target.value }))} placeholder="0.00" dir="ltr" />
                  </div>
 
-                 <div className="flex flex-col gap-1.5">
+                 {showCosts && <div className="flex flex-col gap-1.5">
                    <label className="text-xs font-bold text-gray-500 dark:text-gray-400">تكلفة الناقل الاصلية (محاسبة)</label>
                    <input className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-gray-500 dark:text-gray-400 focus:ring-2 focus:ring-indigo-500/50 text-left outline-none" value={draft.dhlCost} onChange={(e) => setDraft((p) => ({ ...p, dhlCost: e.target.value }))} placeholder="0.00" dir="ltr" />
-                 </div>
+                 </div>}
                  <div className="flex flex-col gap-1.5">
                    <label className="text-xs font-bold text-gray-500 dark:text-gray-400">وزن المحاسبة النهائي (كجم)</label>
                    <input className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-gray-500 dark:text-gray-400 focus:ring-2 focus:ring-indigo-500/50 text-left outline-none" value={draft.weight} onChange={(e) => setDraft((p) => ({ ...p, weight: e.target.value }))} placeholder="0.0" dir="ltr" />

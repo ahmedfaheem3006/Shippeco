@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type RefObject } from 'react'
 import { AlertCircle } from 'lucide-react'
-import { JOURNEY, QUOTE_FORM } from '../../../content/landingPageContent'
+import { useJourney } from '../../../content/journeyI18n'
 import { PhoneField } from '../../shared/PhoneField'
 import { Honeypot, TextField } from './fields'
 import type { JourneyState } from './journeyState'
 import { validateContact } from './journeyPhone'
 import type { SubmitState, Updater } from './ShippingJourney'
+import { localizeServerErrors, localizeServerMessage } from './serverErrors'
 import { StageNav } from './StageNav'
 
 type Props = {
@@ -19,12 +20,12 @@ type Props = {
   onSubmit: () => void
 }
 
-const c = JOURNEY.contactForm
-
 export function ContactStage({ state, update, headingRef, submit, honeypot, onHoneypot, onBack, onSubmit }: Props) {
+  const t = useJourney()
+  const c = t.contactForm
   const [attempted, setAttempted] = useState(false)
-  const clientErrors = validateContact(state)
-  const serverErrors = submit.kind === 'contact' ? submit.fieldErrors ?? {} : {}
+  const clientErrors = validateContact(state, t.validation)
+  const serverErrors = localizeServerErrors(submit.kind === 'contact' ? submit.fieldErrors ?? {} : {}, t)
   const errors = {
     name: (attempted && clientErrors.name) || serverErrors.name,
     phone: (attempted && clientErrors.phone) || serverErrors.phone,
@@ -67,6 +68,7 @@ export function ContactStage({ state, update, headingRef, submit, honeypot, onHo
           error={errors.phone}
           country={state.contact.phone.country}
           onCountryChange={(country) => update((s) => ({ ...s, contact: { ...s.contact, phone: { ...s.contact.phone, country } } }))}
+          lang={t.lang}
           rawValue={state.contact.phone.raw}
           onRawChange={(raw) => update((s) => ({ ...s, contact: { ...s.contact, phone: { ...s.contact.phone, raw } } }))}
         />
@@ -75,12 +77,12 @@ export function ContactStage({ state, update, headingRef, submit, honeypot, onHo
       {submit.status === 'error' && submit.kind === 'contact' && submit.message && (
         <div role="alert" className="flex items-center gap-2 text-sm font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           <AlertCircle size={16} aria-hidden="true" />
-          {submit.message}
+          {localizeServerMessage(submit.message, t)}
         </div>
       )}
 
       <StageNav onBack={onBack} submitType continueLabel={c.submitLabel} submitting={submit.status === 'submitting'} />
-      <p className="text-xs text-gray-400 text-center">{QUOTE_FORM.privacyNote}</p>
+      <p className="text-xs text-gray-400 text-center">{t.privacyNote}</p>
     </form>
   )
 }

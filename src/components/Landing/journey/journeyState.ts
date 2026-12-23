@@ -3,6 +3,7 @@
 import type { CountryCode } from 'libphonenumber-js'
 import { toWesternDigits } from '../../../utils/countries'
 import type { ShipmentPackage } from '../../../services/quoteRequestService'
+import { JOURNEY_AR, type JourneyValidation } from '../../../content/journeyI18n'
 
 export type Stage = 'route' | 'details' | 'path' | 'contact' | 'waybill' | 'review'
 export type ShipmentType = 'document' | 'package'
@@ -23,6 +24,10 @@ export type JourneyState = {
   stage: Stage
   origin: string
   destination: string
+  /** Optional city names typed on the route step (sent as origin_city /
+   *  destination_city, and used to pre-fill the waybill city fields). */
+  originCity: string
+  destinationCity: string
   shipmentType: ShipmentType | null
   documentWeight: string
   packages: PackageRow[]
@@ -63,6 +68,8 @@ export function initialJourneyState(): JourneyState {
     stage: 'route',
     origin: '',
     destination: '',
+    originCity: '',
+    destinationCity: '',
     shipmentType: null,
     documentWeight: '',
     packages: [],
@@ -87,11 +94,11 @@ export function parseDecimal(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function positiveWithin(raw: string, max: number, label: string): string | undefined {
+function positiveWithin(raw: string, max: number, label: string, v: JourneyValidation): string | undefined {
   const n = parseDecimal(raw)
-  if (n === null) return `أدخل ${label} بالأرقام`
-  if (n <= 0) return `${label} يجب أن يكون أكبر من صفر`
-  if (n > max) return `${label} أكبر من الحد المسموح (${max})`
+  if (n === null) return v.numeric(label)
+  if (n <= 0) return v.positive(label)
+  if (n > max) return v.tooLarge(label, max)
   return undefined
 }
 
@@ -100,17 +107,17 @@ export type DetailsErrors = {
   packages: Record<string, Partial<Record<'weight' | 'length' | 'width' | 'height', string>>>
 }
 
-export function validateDetails(state: JourneyState): DetailsErrors {
+export function validateDetails(state: JourneyState, v: JourneyValidation = JOURNEY_AR.validation): DetailsErrors {
   const errors: DetailsErrors = { packages: {} }
   if (state.shipmentType === 'document') {
-    errors.documentWeight = positiveWithin(state.documentWeight, MAX_WEIGHT_KG, 'الوزن')
+    errors.documentWeight = positiveWithin(state.documentWeight, MAX_WEIGHT_KG, v.weight, v)
   } else if (state.shipmentType === 'package') {
     for (const p of state.packages) {
       const rowErrors = {
-        weight: positiveWithin(p.weight, MAX_WEIGHT_KG, 'الوزن'),
-        length: positiveWithin(p.length, MAX_DIMENSION_CM, 'الطول'),
-        width: positiveWithin(p.width, MAX_DIMENSION_CM, 'العرض'),
-        height: positiveWithin(p.height, MAX_DIMENSION_CM, 'الارتفاع'),
+        weight: positiveWithin(p.weight, MAX_WEIGHT_KG, v.weight, v),
+        length: positiveWithin(p.length, MAX_DIMENSION_CM, v.length, v),
+        width: positiveWithin(p.width, MAX_DIMENSION_CM, v.width, v),
+        height: positiveWithin(p.height, MAX_DIMENSION_CM, v.height, v),
       }
       if (Object.values(rowErrors).some(Boolean)) errors.packages[p.id] = rowErrors
     }

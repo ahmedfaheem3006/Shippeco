@@ -21,6 +21,10 @@ import { LandingVisitSection } from '../components/Landing/VisitSection'
 import { LandingFAQ } from '../components/Landing/FAQSection'
 import { LandingFinalCtaFooter } from '../components/Landing/FinalCtaFooter'
 import { useScrollReveal } from '../components/Landing/useScrollReveal'
+import { LandingTrackingSection } from '../components/Landing/TrackingSection'
+import { LandingFloatingContact } from '../components/Landing/FloatingContact'
+import { useLanding } from '../content/landingI18n'
+import { useDocumentLang } from '../i18n/publicLang'
 import { COMPANY, CONTACT, SOCIAL_LINKS } from '../content/landingPageContent'
 import { PUBLIC_SITE_ORIGIN } from '../config/publicSite'
 
@@ -54,9 +58,11 @@ const WEBSITE_JSON_LD = {
 
 export function PublicHomePage() {
   useScrollReveal()
+  const copy = useLanding()
+  useDocumentLang(copy.lang)
 
   return (
-    <div dir="rtl" lang="ar" className="min-h-screen bg-white text-gray-900 font-cairo">
+    <div dir={copy.dir} lang={copy.lang} className="min-h-screen overflow-x-clip bg-white text-gray-900 font-cairo">
       <script
         type="application/ld+json"
         // eslint-disable-next-line react/no-danger
@@ -74,6 +80,7 @@ export function PublicHomePage() {
         <LandingShippingJourney />
         <LandingFeatures />
         <LandingServices />
+        <LandingTrackingSection />
         <LandingAbout />
         <LandingHowItWorks />
         <LandingShipmentDetailsSections />
@@ -81,6 +88,7 @@ export function PublicHomePage() {
         <LandingFAQ />
       </main>
       <LandingFinalCtaFooter />
+      <LandingFloatingContact />
     </div>
   )
 }

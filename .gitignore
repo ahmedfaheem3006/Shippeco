@@ -31,3 +31,8 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Original Word file of the Italian customs declaration: contains a previous sender's
+# personal data and a handwritten signature. Never committed — the Backend uses a
+# sanitized template (Backend/src/assets/customs/it-export-declaration.v1.json).
+/src/assets/*.docx

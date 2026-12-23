@@ -1,84 +1,119 @@
-import { MessageCircle } from 'lucide-react'
-import heroFallback from '../../assets/hero2.png'
-import heroMobile from '../../assets/landing/hero-shipment-mobile.webp'
-import heroDesktop from '../../assets/landing/hero-shipment-desktop.webp'
-import { HERO, CONTACT } from '../../content/landingPageContent'
+import { useEffect, useRef, type CSSProperties } from 'react'
+import { BadgeCheck, Building2, MapPin, MessageCircle, Calculator } from 'lucide-react'
+import heroImage from '../../assets/landing/shippec hero.webp'
+import { CONTACT } from '../../content/landingPageContent'
+import { useLanding } from '../../content/landingI18n'
+import { onAnchorClick } from './anchorScroll'
 
-const primaryBtnClass =
-  'inline-flex items-center justify-center px-7 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-bold shadow-lg shadow-indigo-500/20 transition-all'
-const secondaryBtnClass =
-  'inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl border border-gray-200 bg-white/70 hover:border-emerald-300 hover:text-emerald-700 active:scale-[0.98] text-gray-700 font-bold transition-all'
+const TRUST_ICONS = [BadgeCheck, MapPin, Building2]
 
-// The title's two words-groups on two fixed lines so it never breaks on a
-// stray word; animated as whole words/lines (never split into letters,
-// which would break Arabic letter joining).
-const [TITLE_LINE_1, ...TITLE_REST] = HERO.title.split(' ')
-
+/**
+ * Full-bleed hero on the supplied SHIPPEC photo (van, branded boxes,
+ * warehouse, cargo plane). The van sits on the left; the copy sits on the
+ * right in Arabic (mirrored for English) over a navy gradient that only
+ * darkens the copy side, so the van stays bright. The photo is the LCP
+ * element: never lazy-loaded, fetchpriority=high, explicit dimensions.
+ * Entrance motion is CSS (visible without JS in the prerendered HTML);
+ * the light parallax is desktop-only and off for reduced motion.
+ */
 export function LandingHero() {
+  const copy = useLanding()
+  const imgRef = useRef<HTMLImageElement>(null)
+  const ar = copy.dir === 'rtl'
+
+  useEffect(() => {
+    const img = imgRef.current
+    if (!img || typeof window === 'undefined') return
+    const mq = window.matchMedia?.('(min-width: 1024px) and (prefers-reduced-motion: no-preference) and (hover: hover)')
+    if (!mq?.matches) return
+    let raf = 0
+    const onScroll = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const y = Math.min(window.scrollY, 900)
+        img.style.transform = `translate3d(0, ${y * 0.12}px, 0) scale(1.04)`
+      })
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf) }
+  }, [])
+
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-indigo-50/50 via-white to-white">
-      {/* Purely decorative — a soft glow plus a simple triangle nodding to
-          the logo mark, drifting slowly (CSS only; paused for reduced motion
-          and on small screens). aria-hidden, and the section clips overflow
-          so it can never cause horizontal scroll. */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-        <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-indigo-100/60 blur-3xl shp-float-slow" />
-        <div
-          className="absolute top-8 right-[6%] w-36 h-36 opacity-[0.06] bg-indigo-600 shp-float"
-          style={{ clipPath: 'polygon(50% 0%, 0% 100%, 100% 100%)' }}
+    <section className="shp-hero relative isolate overflow-hidden bg-[#06142e]" aria-labelledby="hero-title" data-testid="landing-hero">
+      {/* Photo */}
+      {/* Mobile: the photo keeps its own band at the top (van fully visible); md+: full-bleed behind the copy. */}
+      <div className="absolute inset-x-0 top-0 -z-10 h-[78vw] max-h-[560px] overflow-hidden md:inset-0 md:h-auto md:max-h-none">
+        <img
+          ref={imgRef}
+          src={heroImage}
+          alt={copy.hero.imageAlt}
+          width={1344}
+          height={756}
+          decoding="async"
+          // @ts-expect-error - fetchpriority isn't in this React version's JSX typings yet, but is a valid, supported HTML attribute
+          fetchpriority="high"
+          className="shp-hero-img h-full w-full object-cover will-change-transform"
+          data-testid="hero-image"
         />
+        {/* Readability: dark navy on the copy side (right) only + a soft bottom fade into the page. */}
+        <div className="absolute inset-0 hidden md:block lg:hidden bg-gradient-to-l from-[#06142e]/95 via-[#06142e]/70 via-50% to-[#06142e]/10 to-90%" />
+        <div className="absolute inset-0 hidden lg:block bg-gradient-to-l from-[#06142e]/95 via-[#06142e]/55 via-45% to-transparent to-75%" />
+        <div className="absolute inset-0 md:hidden bg-gradient-to-b from-[#06142e]/45 via-transparent via-30% to-[#06142e] to-95%" />
+        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#06142e]/80 to-transparent" />
       </div>
 
-      <div className="relative max-w-7xl mx-auto px-5 pt-12 pb-12 md:pt-16 md:pb-16">
-        <div className="flex flex-col md:flex-row items-center gap-8 md:gap-10">
-          {/* Content — first in DOM order, so it sits on the right on
-              desktop under dir="rtl" and appears first on mobile. */}
-          <div className="md:basis-[45%] text-center md:text-right">
-            <span className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-600 text-xs font-bold mb-4 shp-animate-in">
-              {HERO.eyebrow}
-            </span>
-            <h1 className="text-[34px] sm:text-[42px] md:text-[52px] lg:text-[62px] font-extrabold leading-[1.25] text-gray-900">
-              <span className="block shp-animate-in" style={{ animationDelay: '0.06s' }}>{TITLE_LINE_1}</span>
-              <span className="block text-indigo-600 shp-animate-in" style={{ animationDelay: '0.14s' }}>{TITLE_REST.join(' ')}</span>
-            </h1>
-            <p className="mt-5 text-base sm:text-lg text-gray-600 leading-relaxed max-w-xl mx-auto md:mx-0 shp-animate-in" style={{ animationDelay: '0.22s' }}>
-              {HERO.description}
-            </p>
-            <div
-              className="mt-8 flex flex-col sm:flex-row items-center md:items-stretch justify-center md:justify-start gap-3 shp-animate-in"
-              style={{ animationDelay: '0.3s' }}
+      <div className="relative mx-auto flex max-w-7xl flex-col justify-end px-4 pb-44 pt-[66vw] sm:px-6 md:min-h-[min(92vh,820px)] md:justify-center md:pb-48 md:pt-28 lg:pb-52">
+        {/* Copy stays on the right in both languages — the van is on the left of the photo. */}
+        {/* English lines are longer than Arabic: the column is narrower so the copy stays clear of the van. */}
+        <div className={`max-w-2xl ${ar ? 'md:w-[60%] lg:w-[58%]' : 'md:ml-auto md:w-[54%] lg:w-[48%] xl:w-[44%]'}`} dir={copy.dir}>
+          <span className="shp-animate-in inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-sm sm:text-sm">
+            <span className="h-2 w-2 rounded-full bg-[#ffcc00] shadow-[0_0_10px_#ffcc00]" aria-hidden="true" />
+            {copy.hero.badge}
+          </span>
+          <h1
+            id="hero-title"
+            className={`mt-5 font-extrabold leading-[1.2] text-white ${ar ? 'text-[32px] sm:text-[40px] lg:text-[46px] xl:text-[54px]' : 'text-[30px] sm:text-[38px] lg:text-[42px] xl:text-[48px]'}`}
+            style={{ textWrap: 'balance' } as CSSProperties}
+          >
+            <span className="shp-animate-in block" style={{ animationDelay: '0.08s' }}>{copy.hero.titleLine1}</span>
+            <span className="shp-animate-in block text-[#4aa3ff]" style={{ animationDelay: '0.18s' }}>{copy.hero.titleLine2}</span>
+          </h1>
+          <p className="shp-animate-in mt-5 max-w-lg text-base leading-relaxed text-white/80 sm:text-lg" style={{ animationDelay: '0.28s' }}>
+            {copy.hero.description}
+          </p>
+          <div className="shp-animate-in mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap" style={{ animationDelay: '0.38s' }} data-fab-avoid>
+            <a
+              href="#quote"
+              onClick={(e) => onAnchorClick(e, '#journey-origin')}
+              className="shp-btn group inline-flex h-[52px] whitespace-nowrap items-center justify-center gap-2 rounded-2xl bg-[#1463ff] px-7 text-[15px] font-extrabold text-white shadow-[0_12px_30px_-10px_rgba(20,99,255,0.8)]"
+              data-testid="hero-primary-cta"
             >
-              <a href={HERO.primaryCta.href} className={primaryBtnClass}>
-                {HERO.primaryCta.label}
-              </a>
-              <a href={CONTACT.whatsappLink} target="_blank" rel="noreferrer" className={secondaryBtnClass}>
-                <MessageCircle size={18} aria-hidden="true" />
-                {HERO.secondaryCtaLabel}
-              </a>
-            </div>
-            <p className="mt-4 text-xs sm:text-sm text-gray-500 shp-animate-in" style={{ animationDelay: '0.36s' }}>
-              {HERO.noAccountNote}
-            </p>
+              <Calculator size={18} aria-hidden="true" />
+              {copy.hero.primaryCta}
+            </a>
+            <a
+              href={CONTACT.whatsappLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shp-btn inline-flex h-[52px] whitespace-nowrap items-center justify-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-7 text-[15px] font-bold text-white backdrop-blur-sm hover:border-[#25D366]/70 hover:bg-[#25D366]/15"
+              data-testid="hero-whatsapp-cta"
+            >
+              <MessageCircle size={18} aria-hidden="true" />
+              {copy.hero.secondaryCta}
+            </a>
           </div>
-
-          {/* Hero image — illustrative marketing photo, not the company's
-              actual fleet. Never lazy-loaded; no fixed height, so it's never
-              cropped or letterboxed. */}
-          <div className="md:basis-[55%] w-full shp-animate-in shp-animate-image" style={{ animationDelay: '0.12s' }}>
-            <picture>
-              <source media="(min-width: 768px)" srcSet={heroDesktop} type="image/webp" />
-              <source srcSet={heroMobile} type="image/webp" />
-              <img
-                src={heroFallback}
-                alt="صورة توضيحية لعربية شحن وطرود أمام طائرة شحن"
-                className="w-full h-auto rounded-2xl shadow-lg"
-                width={1672}
-                height={941}
-                // @ts-expect-error - fetchpriority isn't in this React version's JSX typings yet, but is a valid, supported HTML attribute
-                fetchpriority="high"
-              />
-            </picture>
-          </div>
+          <ul className="shp-animate-in mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-[13px] font-semibold text-white/80" style={{ animationDelay: '0.48s' }} data-testid="hero-trust" data-fab-avoid>
+            {copy.hero.trust.map((t, i) => {
+              const Icon = TRUST_ICONS[i] ?? BadgeCheck
+              return (
+                <li key={t} className="flex items-center gap-1.5">
+                  <Icon size={15} className="text-[#4aa3ff]" aria-hidden="true" />
+                  <bdi>{t}</bdi>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       </div>
     </section>

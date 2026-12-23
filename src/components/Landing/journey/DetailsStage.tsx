@@ -1,7 +1,7 @@
 import { useState, type RefObject } from 'react'
 import { AnimatePresence, m } from 'framer-motion'
 import { Plus, Trash2, Info } from 'lucide-react'
-import { JOURNEY } from '../../../content/landingPageContent'
+import { useJourney } from '../../../content/journeyI18n'
 import { collapseMotion, DURATION, useMotionTransition } from '../motion'
 import { NumberUnitField } from './fields'
 import {
@@ -24,14 +24,14 @@ type Props = {
   onContactInstead: () => void
 }
 
-const d = JOURNEY.details
-
 export function DetailsStage({ state, update, headingRef, onBack, onContinue, onContactInstead }: Props) {
-  // Errors only appear after the first "متابعة" attempt, then update live
+  const t = useJourney()
+  const d = t.details
+  // Errors only appear after the first "continue" attempt, then update live
   // as the visitor fixes them — no nagging on every keystroke before that.
   const [attempted, setAttempted] = useState(false)
   const rowTransition = useMotionTransition(DURATION.base)
-  const errors = validateDetails(state)
+  const errors = validateDetails(state, t.validation)
   const shown = attempted ? errors : { packages: {} as typeof errors.packages }
 
   const setRow = (id: string, key: keyof Omit<PackageRow, 'id'>, value: string) =>
@@ -70,7 +70,7 @@ export function DetailsStage({ state, update, headingRef, onBack, onContinue, on
           <NumberUnitField
             id="doc-weight"
             label={d.weightLabel}
-            unit="كجم"
+            unit={t.kg}
             required
             value={state.documentWeight}
             onChange={(v) => update((s) => ({ ...s, documentWeight: v }))}
@@ -100,10 +100,10 @@ export function DetailsStage({ state, update, headingRef, onBack, onContinue, on
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      <NumberUnitField id={`${p.id}-weight`} label={d.weightLabel} unit="كجم" required value={p.weight} onChange={(v) => setRow(p.id, 'weight', v)} error={rowErrors.weight} />
-                      <NumberUnitField id={`${p.id}-length`} label={d.lengthLabel} unit="سم" required value={p.length} onChange={(v) => setRow(p.id, 'length', v)} error={rowErrors.length} />
-                      <NumberUnitField id={`${p.id}-width`} label={d.widthLabel} unit="سم" required value={p.width} onChange={(v) => setRow(p.id, 'width', v)} error={rowErrors.width} />
-                      <NumberUnitField id={`${p.id}-height`} label={d.heightLabel} unit="سم" required value={p.height} onChange={(v) => setRow(p.id, 'height', v)} error={rowErrors.height} />
+                      <NumberUnitField id={`${p.id}-weight`} label={d.weightLabel} unit={t.kg} required value={p.weight} onChange={(v) => setRow(p.id, 'weight', v)} error={rowErrors.weight} />
+                      <NumberUnitField id={`${p.id}-length`} label={d.lengthLabel} unit={t.cm} required value={p.length} onChange={(v) => setRow(p.id, 'length', v)} error={rowErrors.length} />
+                      <NumberUnitField id={`${p.id}-width`} label={d.widthLabel} unit={t.cm} required value={p.width} onChange={(v) => setRow(p.id, 'width', v)} error={rowErrors.width} />
+                      <NumberUnitField id={`${p.id}-height`} label={d.heightLabel} unit={t.cm} required value={p.height} onChange={(v) => setRow(p.id, 'height', v)} error={rowErrors.height} />
                     </div>
                   </div>
                 </m.div>
@@ -125,7 +125,7 @@ export function DetailsStage({ state, update, headingRef, onBack, onContinue, on
       )}
 
       <StageNav onBack={onBack} onContinue={handleContinue} />
-      <ContactShortcut text="لا تعرف الوزن أو الأبعاد بعد؟" onClick={onContactInstead} />
+      <ContactShortcut text={t.contactShortcutDetails} onClick={onContactInstead} />
     </div>
   )
 }

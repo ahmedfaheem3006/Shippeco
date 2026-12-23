@@ -1,5 +1,5 @@
 import { Layers, Boxes, Headset } from 'lucide-react'
-import { FEATURES } from '../../content/landingPageContent'
+import { useLanding } from '../../content/landingI18n'
 
 const ICONS = [Layers, Boxes, Headset]
 
@@ -7,10 +7,12 @@ const ICONS = [Layers, Boxes, Headset]
  *  only around what the company actually does — no "cheapest", guaranteed
  *  delivery times, or partner-carrier logos. */
 export function LandingFeatures() {
+  const copy = useLanding()
   return (
-    <section className="max-w-5xl mx-auto px-5 pb-16 md:pb-20">
+    <section id="why" className="scroll-mt-24 max-w-5xl mx-auto px-5 pb-16 md:pb-20">
+      <h2 className="mb-6 text-center text-2xl sm:text-3xl font-extrabold text-gray-900 shp-reveal">{copy.whyTitle}</h2>
       <ul className="grid grid-cols-1 md:grid-cols-3 gap-3 shp-reveal">
-        {FEATURES.map((f, i) => {
+        {copy.features.map((f, i) => {
           const Icon = ICONS[i] ?? Layers
           return (
             <li

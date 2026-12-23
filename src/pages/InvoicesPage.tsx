@@ -38,6 +38,7 @@ import { copyInvoicePaymentMessage, copyShipmentTrackingMessage } from '../utils
 import { NO_SHIPMENT_AWB_MESSAGE, invoiceShipmentAwb } from '../utils/invoiceMessages'
 import { PAYMENT_EVENTS, useRealtimeRefresh } from '../hooks/useRealtimeRefresh'
 import { describeOpenError } from '../utils/notificationTarget'
+import { can } from '../utils/permissions'
 
 type QuickDate = 'all' | 'today' | 'week' | 'month' | 'year'
 
@@ -126,6 +127,17 @@ export function InvoicesPage() {
   const storeInvoices = useInvoicesStore((s) => s.invoices)
   const upsertInvoice = useInvoicesStore((s) => s.upsertInvoice)
   const user = useAuthStore((s) => s.user)
+  // Carrier cost and profit are internal figures: shown only with the matching
+  // permission (the server also strips them from the responses).
+  const showCosts = can(user, 'costs.view')
+  const showProfit = can(user, 'profit.view')
+  const canExport = can(user, 'exports.run')
+  const canSendTask = can(user, 'notifications.send')
+  // Same permissions the Backend enforces on each action (buttons hidden, not just rejected).
+  const canEditInvoice = can(user, 'invoices.update')
+  const canCreateInvoice = can(user, 'invoices.create')
+  const canDeleteInvoice = can(user, 'invoices.delete')
+  const canCreateLink = can(user, 'payment_links.create')
   const invoiceTemplate = useSettingsStore((s) => s.invoiceTemplate)
   const pdf = useInvoicePdfDownload()
   const [mutating, setMutating] = useState(false)
@@ -651,7 +663,7 @@ export function InvoicesPage() {
           <span className="text-xs font-bold text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-slate-900 px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-700">
             {rawCount} فاتورة
           </span>
-          <button
+          {canExport && <><button
             type="button"
             className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold rounded-xl border border-green-200 dark:border-green-800/30 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 disabled:opacity-50"
             onClick={() => setExportFormat('xlsx')}
@@ -666,7 +678,7 @@ export function InvoicesPage() {
             disabled={exportFormat !== null}
           >
             <Download size={16} /> CSV
-          </button>
+          </button></>}
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-2 w-full xl:w-auto">
           <button
@@ -714,7 +726,7 @@ export function InvoicesPage() {
             <option value="paid">مدفوعة</option>
             <option value="returned">مرتجعة</option>
           </select>
-          <select
+          {showProfit && <select
             value={ui.profit}
             onChange={(e) => setProfit(e.target.value as ProfitFilter)}
             aria-label="فلتر الربحية"
@@ -725,7 +737,7 @@ export function InvoicesPage() {
             }`}
           >
             {PROFIT_FILTER_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </select>
+          </select>}
           <button onClick={togglePriceSort} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors">
             السعر {ui.priceSort === 'desc' ? '↓' : ui.priceSort === 'asc' ? '↑' : ''}
           </button>
@@ -761,6 +773,7 @@ export function InvoicesPage() {
               <option value="unpaid">غير مدفوعة</option><option value="partial">جزئية</option><option value="paid">مدفوعة</option><option value="returned">مرتجعة</option>
             </select>
             <button onClick={clearAdvSearch} className="text-xs font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 px-3 py-2 rounded-lg transition-colors">مسح الفلاتر</button>
+            {showProfit && <>
             <label className="flex items-center gap-2 text-[11px] font-bold text-green-700 dark:text-green-400 md:col-span-2">
               <TrendingUp size={14} className="shrink-0" /> ربح لا يقل عن
               <input inputMode="decimal" value={ui.minProfit} onChange={(e) => setMinAmount('minProfit', e.target.value)} placeholder="مثال: 100"
@@ -773,10 +786,11 @@ export function InvoicesPage() {
                 className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-inter text-gray-700 dark:text-gray-300 focus:ring-1 focus:ring-indigo-500 outline-none" />
               ر.س
             </label>
+            </>}
           </div>
         )}
 
-        {summary && summary.count > 0 && (
+        {showProfit && showCosts && summary && summary.count > 0 && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1" aria-label="ملخص ربحية الشحنات المعروضة">
             <div className="col-span-2 md:col-span-4 text-[10px] font-bold text-gray-400" data-testid="profit-summary-scope">
               الربحية محسوبة لكل شحنة (رقم AWB) — {summary.shipmentCount ?? summary.count} شحنة من {summary.invoiceCount ?? summary.count} فاتورة
@@ -824,7 +838,7 @@ export function InvoicesPage() {
               <table className="w-full text-right border-collapse" style={{ minWidth: 1200 }}>
                 <thead>
                   <tr className="bg-gray-50 dark:bg-slate-900/60 border-b border-gray-200 dark:border-slate-700">
-                    {['الفاتورة', 'العميل', 'المسؤول', 'الجوال', 'الناقل', 'التفاصيل', 'تكلفة الناقل الأصلية', 'المبلغ', 'المدفوع', 'المتبقي', 'الربح', 'الحالة', 'التاريخ', 'إجراءات'].map((h) => (
+                    {['الفاتورة', 'العميل', 'المسؤول', 'الجوال', 'الناقل', 'التفاصيل', ...(showCosts ? ['تكلفة الناقل الأصلية'] : []), 'المبلغ', 'المدفوع', 'المتبقي', ...(showProfit ? ['الربح'] : []), 'الحالة', 'التاريخ', 'إجراءات'].map((h) => (
                       <th key={h} className="px-3 py-3 text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap">
                         {h}
                       </th>
@@ -897,7 +911,7 @@ export function InvoicesPage() {
                           </div>
                         </td>
 
-                        <td className="px-3 py-3 whitespace-nowrap" data-testid="invoice-carrier-cost">
+                        {showCosts && <td className="px-3 py-3 whitespace-nowrap" data-testid="invoice-carrier-cost">
                           {carrierCostOf(inv.dhl_cost ?? inv.dhlCost) !== null ? (
                             <span className="font-inter font-bold text-xs text-orange-600 dark:text-orange-400">
                               {carrierCostOf(inv.dhl_cost ?? inv.dhlCost)!.toFixed(2)} <span className="text-[10px] text-gray-400">ر.س</span>
@@ -905,7 +919,7 @@ export function InvoicesPage() {
                           ) : (
                             <span className="text-[10px] font-bold text-gray-300 dark:text-slate-600">{NO_CARRIER_COST_LABEL}</span>
                           )}
-                        </td>
+                        </td>}
 
                         <td className="px-3 py-3 font-inter font-bold text-sm text-gray-900 dark:text-white whitespace-nowrap">
                           {price.toFixed(2)} <span className="text-[10px] text-gray-400">ر.س</span>
@@ -929,7 +943,7 @@ export function InvoicesPage() {
                           )}
                         </td>
 
-                        <td className="px-3 py-3"><ProfitBadge inv={inv} /></td>
+                        {showProfit && <td className="px-3 py-3"><ProfitBadge inv={inv} /></td>}
 
                         <td className="px-3 py-3">{statusBadge(inv)}</td>
 
@@ -940,14 +954,14 @@ export function InvoicesPage() {
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-0.5" data-testid={`invoice-actions-${inv.id}`}>
                             <ActionBtn icon={Eye} label="عرض" onClick={() => handleView(String(inv.id))} color="blue" />
-                            <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />
-                            <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />
+                            {canEditInvoice && <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />}
+                            {canCreateInvoice && <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />}
                             {invoiceTemplate && (
                               <ActionBtn icon={Download} label="تحميل PDF" onClick={() => void pdf.download(inv, invoiceTemplate)} color="red" busy={pdf.isBusy(inv.id)} testId="invoice-pdf" />
                             )}
-                            <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />
-                            <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />
-                            {inv.phone && (
+                            {canSendTask && <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />}
+                            {canCreateInvoice && <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />}
+                            {canCreateLink && inv.phone && (
                               <ActionBtn icon={MessageSquare} label="واتساب" onClick={() => handleCollect(String(inv.id))} color="whatsapp" disabled={mutating} />
                             )}
                             {inv.status !== 'returned' && (
@@ -961,7 +975,7 @@ export function InvoicesPage() {
                               unavailable={!invoiceShipmentAwb(inv)}
                               testId="invoice-copy-shipment-message"
                             />
-                            <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating || isDeleting} />
+                            {canDeleteInvoice && <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating || isDeleting} />}
                           </div>
                         </td>
                       </tr>
@@ -1026,9 +1040,11 @@ export function InvoicesPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[10px]">
-                    <span className="text-gray-400 font-bold">تكلفة الناقل الأصلية:</span>
-                    <span className={`font-inter font-bold ${carrierCostOf(inv.dhl_cost ?? inv.dhlCost) !== null ? 'text-orange-600 dark:text-orange-400' : 'text-gray-300 dark:text-slate-600'}`} data-testid="invoice-card-carrier-cost">{carrierCostLabel(inv.dhl_cost ?? inv.dhlCost)}</span>
-                    <span className="text-gray-400 font-bold">الربح:</span> <ProfitBadge inv={inv} />
+                    {showCosts && <>
+                      <span className="text-gray-400 font-bold">تكلفة الناقل الأصلية:</span>
+                      <span className={`font-inter font-bold ${carrierCostOf(inv.dhl_cost ?? inv.dhlCost) !== null ? 'text-orange-600 dark:text-orange-400' : 'text-gray-300 dark:text-slate-600'}`} data-testid="invoice-card-carrier-cost">{carrierCostLabel(inv.dhl_cost ?? inv.dhlCost)}</span>
+                    </>}
+                    {showProfit && <><span className="text-gray-400 font-bold">الربح:</span> <ProfitBadge inv={inv} /></>}
                     <span className="bg-gray-100 dark:bg-slate-700 px-2 py-0.5 rounded font-bold text-gray-600 dark:text-gray-300">{displayValue(inv.carrier)}</span>
                     <span className="bg-blue-50 dark:bg-blue-900/20 px-2 py-0.5 rounded font-bold text-blue-600 dark:text-blue-400 truncate max-w-[120px]">{readItemLabel(inv)}</span>
                     {inv.phone && <span className="bg-gray-100 dark:bg-slate-700 px-2 py-0.5 rounded font-inter text-gray-500 dark:text-gray-400" dir="ltr">{inv.phone}</span>}
@@ -1036,14 +1052,14 @@ export function InvoicesPage() {
 
                   <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-gray-100 dark:border-slate-700" data-testid={`invoice-card-actions-${inv.id}`}>
                     <ActionBtn icon={Eye} label="عرض" onClick={() => handleView(String(inv.id))} color="blue" />
-                    <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />
-                    <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />
-                    <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />
-                    <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />
+                    {canEditInvoice && <ActionBtn icon={Edit3} label="تعديل" onClick={() => handleEdit(String(inv.id))} color="yellow" />}
+                    {canCreateInvoice && <ActionBtn icon={CopyPlus} label="نسخ الفاتورة" onClick={() => handleDuplicate(String(inv.id))} color="blue" testId="invoice-duplicate" />}
+                    {canSendTask && <ActionBtn icon={ListTodo} label="إرسال مهمة" onClick={() => handleOpenTaskModal(inv)} color="gray" />}
+                    {canCreateInvoice && <ActionBtn icon={Plus} label="إضافة بند" onClick={() => handleAddItem(String(inv.id))} color="green" />}
                     {invoiceTemplate && (
                       <ActionBtn icon={Download} label="تحميل PDF" onClick={() => void pdf.download(inv, invoiceTemplate)} color="red" busy={pdf.isBusy(inv.id)} testId="invoice-pdf" />
                     )}
-                    {inv.phone && (
+                    {canCreateLink && inv.phone && (
                       <ActionBtn icon={MessageSquare} label="واتساب" onClick={() => handleCollect(String(inv.id))} color="whatsapp" disabled={mutating} />
                     )}
                     {inv.status !== 'returned' && (
@@ -1058,7 +1074,7 @@ export function InvoicesPage() {
                       testId="invoice-copy-shipment-message"
                     />
                     <div className="flex-1" />
-                    <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating} />
+                    {canDeleteInvoice && <ActionBtn icon={Trash2} label="حذف" onClick={() => handleDelete(String(inv.id))} color="red" disabled={mutating} />}
                   </div>
                 </div>
               )

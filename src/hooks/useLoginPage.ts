@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from './useAuthStore'
 import { api } from '../utils/apiClient'
+import { safeStaffRedirect } from '../utils/permissions'
 
 export function useLoginPage() {
   const nav = useNavigate()
+  const [params] = useSearchParams()
   const setUser = useAuthStore((s) => s.setUser)
 
   const [loading, setLoading] = useState(false)
@@ -62,54 +64,23 @@ export function useLoginPage() {
         username: user.email,
         name: user.full_name || user.name,
         role: user.role,
-        status: user.status
+        status: user.status,
+        permissions: Array.isArray(user.permissions) ? user.permissions : undefined,
       }, token)
 
-      nav('/dashboard', { replace: true })
+      nav(safeStaffRedirect(params.get('next')), { replace: true })
     } catch (e: any) {
       setError(e.message || 'فشل تسجيل الدخول')
     } finally {
       setLoading(false)
     }
-  }, [nav, password, setUser, username])
+  }, [nav, params, password, setUser, username])
 
+  // Staff self-registration is closed on the server (403) — accounts are created
+  // by an administrator. Kept as a no-op so the page's form logic stays simple.
   const register = useCallback(async () => {
-    setError(null)
-    const u = username.trim()
-    if (!u || !password || !confirmPassword || !name) {
-      setError('أدخل جميع البيانات المطلوبة')
-      return
-    }
-
-    if (password !== confirmPassword) {
-      setError('كلمتي المرور غير متطابقتين')
-      return
-    }
-
-    setLoading(true)
-    try {
-      const response = await api.post('/auth/register', {
-        email: u,
-        password: password,
-        confirmPassword: confirmPassword,
-        full_name: name,
-        phone: phone
-      })
-
-      if (response && response.error) {
-        throw new Error(response.error.message || response.message || 'فشل التسجيل')
-      }
-
-      setError('تم التسجيل بنجاح! بانتظار موافقة الإدارة.')
-      setIsRegister(false)
-      setPassword('')
-      setConfirmPassword('')
-    } catch (e: any) {
-      setError(e.message || 'فشل التسجيل')
-    } finally {
-      setLoading(false)
-    }
-  }, [name, password, confirmPassword, phone, username])
+    setError('حسابات الموظفين يُنشئها مدير النظام من إدارة المستخدمين.')
+  }, [])
 
   return {
     loading,

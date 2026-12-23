@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MotionGlobalConfig } from 'framer-motion'
 import { LandingShippingJourney } from './ShippingJourney'
 import { PhoneField } from '../../shared/PhoneField'
+import { usePublicLang } from '../../../i18n/publicLang'
 
 MotionGlobalConfig.skipAnimations = true
 
@@ -12,6 +13,8 @@ const fetchMock = vi.fn()
 beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
+  localStorage.clear()
+  usePublicLang.getState().setLang('ar')
 })
 afterEach(() => {
   cleanup()
@@ -126,6 +129,92 @@ describe('LandingShippingJourney', () => {
     const first = JSON.parse(fetchMock.mock.calls[0][1].body).client_request_id
     const second = JSON.parse(fetchMock.mock.calls[1][1].body).client_request_id
     expect(second).toBe(first)
+  })
+})
+
+const ARABIC = /[\u0600-\u06FF]/
+
+describe('LandingShippingJourney — route cities', () => {
+  it('sends the optional route cities and pre-fills the waybill city fields', async () => {
+    const user = userEvent.setup()
+    render(<LandingShippingJourney />)
+    await pickCountry(user, /^الاستلام من/, 'السعودية')
+    await pickCountry(user, /^التسليم إلى/, 'مصر')
+    await user.type(screen.getByLabelText(/مدينة الاستلام/), 'الدمام')
+    await user.type(screen.getByLabelText(/مدينة التسليم/), 'القاهرة')
+    await user.click(screen.getByRole('button', { name: /مستندات/ }))
+    await user.click(screen.getByRole('button', { name: /متابعة/ }))
+    await user.type(await screen.findByLabelText(/الوزن \(كجم\)/), '1')
+    await user.click(screen.getByRole('button', { name: /متابعة/ }))
+    await user.click(await screen.findByRole('button', { name: /استكمال بيانات البوليصة/ }))
+
+    expect(await screen.findByLabelText(/^المدينة/, { selector: '#sender-city' })).toHaveValue('الدمام')
+    expect(screen.getByLabelText(/^المدينة/, { selector: '#receiver-city' })).toHaveValue('القاهرة')
+    // Each phone starts on its route country (still changeable).
+    expect(screen.getAllByRole('button', { name: /\+966/ })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /\+20/ })).toHaveLength(1)
+  })
+})
+
+describe('LandingShippingJourney — English', () => {
+  beforeEach(() => usePublicLang.getState().setLang('en'))
+
+  it('runs the whole journey in English (LTR) with English validation, and sends the route cities', async () => {
+    fetchMock.mockImplementation(okResponse)
+    const user = userEvent.setup()
+    render(<LandingShippingJourney />)
+
+    const card = screen.getByTestId('landing-calculator')
+    expect(card).toHaveAttribute('dir', 'ltr')
+    expect(screen.getByText('Where from, and where to?')).toBeInTheDocument()
+    expect(screen.getByText('Request your shipping quote')).toBeInTheDocument()
+
+    await pickCountry(user, /^Pickup from/, 'Saudi Arabia')
+    await pickCountry(user, /^Deliver to/, 'Egypt')
+    await user.type(screen.getByLabelText(/Pickup city/), 'Dammam')
+    await user.type(screen.getByLabelText(/Delivery city/), 'Cairo')
+    expect(await screen.findByText('What are you shipping?')).toBeInTheDocument()
+    // Nothing on the route step is left in Arabic.
+    expect(card.querySelector('[dir="ltr"][lang="en"]')?.textContent ?? '').not.toMatch(ARABIC)
+
+    await user.click(screen.getByRole('button', { name: /Parcel/ }))
+    await user.click(screen.getByRole('button', { name: /^Continue/ }))
+    expect(await screen.findByText('Parcel 1')).toBeInTheDocument()
+    expect(screen.getByText(/Saudi Arabia → Egypt/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Continue/ }))
+    expect(await screen.findAllByText('Enter the weight as a number')).not.toHaveLength(0)
+    expect(card.textContent ?? '').not.toMatch(ARABIC)
+
+    await user.click(screen.getByRole('button', { name: /^Back/ }))
+    await user.click(await screen.findByRole('button', { name: /^Contact me/ }))
+    expect(await screen.findByRole('heading', { name: 'Contact me' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Send contact request/ }))
+    expect(await screen.findByText('Name is required')).toBeInTheDocument()
+    expect(screen.getByText('Mobile number is required')).toBeInTheDocument()
+    expect(card.textContent ?? '').not.toMatch(ARABIC)
+
+    await user.type(screen.getByLabelText(/^Name/), 'Sara')
+    await user.type(document.getElementById('contact-phone') as HTMLElement, '0501234567')
+    await user.click(screen.getByRole('button', { name: /Send contact request/ }))
+    expect(await screen.findByText(/We’ve received your request/)).toBeInTheDocument()
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body).toMatchObject({ request_type: 'contact', origin_country: 'SA', origin_city: 'Dammam', destination_country: 'EG', destination_city: 'Cairo' })
+    expect(screen.getByRole('button', { name: 'Send another request' })).toBeInTheDocument()
+  })
+
+  it('shows an English message when the server answers in Arabic', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ success: false, error: { message: 'تعذر الحفظ' } }), { status: 500 }))
+    )
+    const user = userEvent.setup()
+    render(<LandingShippingJourney />)
+    await user.click(screen.getByRole('button', { name: /^Contact me/ }))
+    await user.type(await screen.findByLabelText(/^Name/), 'Sara')
+    await user.type(document.getElementById('contact-phone') as HTMLElement, '0501234567')
+    await user.click(screen.getByRole('button', { name: /Send contact request/ }))
+    const alert = await screen.findByRole('alert', undefined, { timeout: 3000 })
+    expect(alert.textContent ?? '').not.toMatch(ARABIC)
+    expect(alert).toHaveTextContent('We couldn’t send your request')
   })
 })
 

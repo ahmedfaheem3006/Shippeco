@@ -35,6 +35,24 @@ describe('useAuthStore logout', () => {
     expect(useAuthStore.getState().token).toBeNull()
 
     expect(window.location.replace).toHaveBeenCalledTimes(1)
-    expect(window.location.replace).toHaveBeenCalledWith('/login')
+    // Staff are sent to the private ERP login, never the public customer /login.
+    expect(window.location.replace).toHaveBeenCalledWith('/emploginid')
+  })
+
+  it('an expired session returns to the same ERP page after signing in again (internal ERP paths only)', async () => {
+    const { useAuthStore } = await import('./useAuthStore')
+    Object.defineProperty(window, 'location', {
+      value: { ...window.location, pathname: '/invoices', search: '?page=2', replace: vi.fn() },
+      writable: true,
+    })
+    useAuthStore.getState().logout({ keepLocation: true })
+    expect(window.location.replace).toHaveBeenCalledWith('/emploginid?next=%2Finvoices%3Fpage%3D2')
+
+    Object.defineProperty(window, 'location', {
+      value: { ...window.location, pathname: '/account/invoices', search: '', replace: vi.fn() },
+      writable: true,
+    })
+    useAuthStore.getState().logout({ keepLocation: true })
+    expect(window.location.replace).toHaveBeenCalledWith('/emploginid')
   })
 })

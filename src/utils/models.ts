@@ -6,6 +6,8 @@ export type SessionUser = {
   name?: string
   role: UserRole
   status?: 'pending' | 'approved' | 'rejected'
+  /** Effective permissions from the server (login / GET /auth/me). UI hints only. */
+  permissions?: string[]
 }
 
 export type UserRecord = {

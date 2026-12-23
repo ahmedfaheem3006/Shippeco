@@ -2,13 +2,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, FileText, BarChart3, Users, PlusCircle,
   Calculator, ClipboardCheck, TrendingUp, ClipboardList,
-  FileCode, MessageSquare, CreditCard, Settings, LogOut, Send, Headphones, PackageSearch, PackagePlus
+  FileCode, MessageSquare, CreditCard, Settings, LogOut, Send, Headphones, PackageSearch, PackagePlus, UserCog
 } from 'lucide-react'
 import { canSupport } from '../../utils/support'
 import { canShipment } from '../../utils/dhlShipmentPermissions'
 import shippecLogo from '../../assets/shippec.jpeg'
 import { useAuthStore } from '../../hooks/useAuthStore'
-import { canViewAuditLog } from '../../utils/auditLog'
+import { can } from '../../utils/permissions'
 import { useNavBadges } from '../../hooks/useNavBadges'
 import { NavBadge } from './NavBadge'
 
@@ -17,6 +17,8 @@ type Props = {
 }
 
 function isActivePath(currentPath: string, targetPath: string) {
+  // «الإعدادات» and «إدارة المستخدمين» (/settings/users) are separate entries.
+  if (targetPath === '/settings') return currentPath === '/settings'
   return currentPath.includes(targetPath) && targetPath !== '/'
 }
 
@@ -33,7 +35,7 @@ export function Sidebar({ onNavigate }: Props) {
 
   // Same permission the Backend enforces on the quote-requests review
   // endpoints (requireRole('admin', 'manager')).
-  const canReviewQuoteRequests = user?.role === 'admin' || user?.role === 'manager'
+  const canReviewQuoteRequests = can(user, 'quote_requests.manage')
   const canSeeSupport = canSupport(user?.role, 'support.view')
   // Same role map as the Backend's DHL shipment permissions (create_draft).
   const canCreateShipment = canShipment(user?.role, 'create_draft')
@@ -64,32 +66,44 @@ export function Sidebar({ onNavigate }: Props) {
 
       <nav className="flex-1 py-4 flex flex-col gap-1">
         <div className="px-6 py-2 text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">عام</div>
-        <button className={navItemClass('/dashboard')} onClick={() => go('/dashboard')}>
-          <LayoutDashboard size={20} /> عرض اللوحة
-        </button>
-        <button className={navItemClass('/invoices')} onClick={() => go('/invoices')}>
-          <FileText size={20} /> الفواتير
-        </button>
+        {can(user, 'dashboard.view') && (
+          <button className={navItemClass('/dashboard')} onClick={() => go('/dashboard')}>
+            <LayoutDashboard size={20} /> عرض اللوحة
+          </button>
+        )}
+        {can(user, 'invoices.view') && (
+          <button className={navItemClass('/invoices')} onClick={() => go('/invoices')}>
+            <FileText size={20} /> الفواتير
+          </button>
+        )}
         {canCreateShipment && (
           <button className={navItemClass('/create-shipment')} onClick={() => go('/create-shipment')}>
             <PackagePlus size={20} /> إنشاء شحنة
           </button>
         )}
-        <button className={navItemClass('/shipment-tracking')} onClick={() => go('/shipment-tracking')}>
-          <PackageSearch size={20} /> متابعة البوليصة
-        </button>
-        <button className={navItemClass('/reports')} onClick={() => go('/reports')}>
-          <BarChart3 size={20} /> التقارير
-        </button>
-        <button className={navItemClass('/clients')} onClick={() => go('/clients')}>
-          <Users size={20} /> العملاء
-        </button>
+        {can(user, 'shipment_tracking.view') && (
+          <button className={navItemClass('/shipment-tracking')} onClick={() => go('/shipment-tracking')}>
+            <PackageSearch size={20} /> متابعة البوليصة
+          </button>
+        )}
+        {can(user, 'reports.view') && (
+          <button className={navItemClass('/reports')} onClick={() => go('/reports')}>
+            <BarChart3 size={20} /> التقارير
+          </button>
+        )}
+        {can(user, 'clients.view') && (
+          <button className={navItemClass('/clients')} onClick={() => go('/clients')}>
+            <Users size={20} /> العملاء
+          </button>
+        )}
         <button className={navItemClass('/collection-model')} onClick={() => go('/collection-model')}>
           <ClipboardCheck size={20} /> نموذج التحصيل
         </button>
-        <button className={navItemClass('/expenses')} onClick={() => go('/expenses')}>
-          <CreditCard size={20} /> المصروفات
-        </button>
+        {can(user, 'expenses.view') && (
+          <button className={navItemClass('/expenses')} onClick={() => go('/expenses')}>
+            <CreditCard size={20} /> المصروفات
+          </button>
+        )}
         <button className={navItemClass('/tasks')} onClick={() => go('/tasks')}>
           <ClipboardList size={20} className="shrink-0" /> <span className="flex flex-1 items-center gap-1.5 min-w-0"><span className="whitespace-nowrap">المهام المسؤول عنها</span>
             <NavBadge count={badges?.unreadTaskConversations} label="مهام بها رسائل غير مقروءة" variant="chat" />
@@ -107,33 +121,43 @@ export function Sidebar({ onNavigate }: Props) {
               <NavBadge count={badges?.shippingRequests} label="طلبات لم تتم مراجعتها" /></span>
           </button>
         )}
-        <button
-          className={navItemClass('/new-invoice', true)}
-          onClick={() => go('/new-invoice')}
-        >
-          <PlusCircle size={20} /> فاتورة جديدة
-        </button>
+        {can(user, 'invoices.create') && (
+          <button
+            className={navItemClass('/new-invoice', true)}
+            onClick={() => go('/new-invoice')}
+          >
+            <PlusCircle size={20} /> فاتورة جديدة
+          </button>
+        )}
 
         <div className="my-2 border-t border-gray-100 dark:border-slate-800 mx-4"></div>
         <div className="px-6 py-2 text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">أدوات</div>
 
-        <button className={navItemClass('/calculator')} onClick={() => go('/calculator')}>
-          <Calculator size={20} /> حاسبة DHL
-        </button>
-        <button className={navItemClass('/reconcile')} onClick={() => go('/reconcile')}>
-          <ClipboardCheck size={20} /> مطابقة الفواتير
-        </button>
-        <button className={navItemClass('/profit-report')} onClick={() => go('/profit-report')}>
-          <TrendingUp size={20} /> تقرير الربحية
-        </button>
-        {canViewAuditLog(user?.role) && (
+        {can(user, 'calculator.use') && (
+          <button className={navItemClass('/calculator')} onClick={() => go('/calculator')}>
+            <Calculator size={20} /> حاسبة DHL
+          </button>
+        )}
+        {can(user, 'reconciliation.manage') && (
+          <button className={navItemClass('/reconcile')} onClick={() => go('/reconcile')}>
+            <ClipboardCheck size={20} /> مطابقة الفواتير
+          </button>
+        )}
+        {can(user, 'profit.view') && (
+          <button className={navItemClass('/profit-report')} onClick={() => go('/profit-report')}>
+            <TrendingUp size={20} /> تقرير الربحية
+          </button>
+        )}
+        {can(user, 'audit.view') && (
           <button className={navItemClass('/audit-log')} onClick={() => go('/audit-log')}>
             <ClipboardList size={20} /> سجل العمليات
           </button>
         )}
-        <button className={navItemClass('/invoice-template')} onClick={() => go('/invoice-template')}>
-          <FileCode size={20} /> قالب الفاتورة
-        </button>
+        {can(user, 'templates.manage') && (
+          <button className={navItemClass('/invoice-template')} onClick={() => go('/invoice-template')}>
+            <FileCode size={20} /> قالب الفاتورة
+          </button>
+        )}
         <button className={navItemClass('/wa-templates')} onClick={() => go('/wa-templates')}>
           <MessageSquare size={20} /> قوالب واتساب
         </button>
@@ -141,15 +165,24 @@ export function Sidebar({ onNavigate }: Props) {
         <div className="my-2 border-t border-gray-100 dark:border-slate-800 mx-4"></div>
         <div className="px-6 py-2 text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">بوابة الدفع</div>
 
-        <button className={navItemClass('/paymob-links')} onClick={() => go('/paymob-links')}>
-          <CreditCard size={20} /> روابط Paymob
-        </button>
+        {can(user, 'payment_links.view') && (
+          <button className={navItemClass('/paymob-links')} onClick={() => go('/paymob-links')}>
+            <CreditCard size={20} /> روابط Paymob
+          </button>
+        )}
 
         <div className="my-2 border-t border-gray-100 dark:border-slate-800 mx-4"></div>
 
-        <button className={navItemClass('/settings')} onClick={() => go('/settings')}>
-          <Settings size={20} /> الإعدادات
-        </button>
+        {can(user, 'settings.view') && (
+          <button className={navItemClass('/settings')} onClick={() => go('/settings')}>
+            <Settings size={20} /> الإعدادات
+          </button>
+        )}
+        {can(user, 'users.view') && (
+          <button className={navItemClass('/settings/users')} onClick={() => go('/settings/users')} data-testid="nav-users-management">
+            <UserCog size={20} /> إدارة المستخدمين
+          </button>
+        )}
       </nav>
 
       <div className="p-4 border-t border-gray-200 dark:border-slate-800 mt-auto bg-gray-50/50 dark:bg-slate-900/50">

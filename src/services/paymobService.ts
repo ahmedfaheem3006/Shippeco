@@ -19,6 +19,8 @@ export type CreatePaymentRequest = {
 };
 
 export type CreatePaymentResponse = {
+  /** paymob_links.id — lets the UI follow the link's live status. */
+  link_id?: number;
   payment_url?: string;
   payment_link?: string;
   payment_url_full?: string;
@@ -145,6 +147,7 @@ export async function createPaymentLink(
     }
 
     return {
+      link_id: Number.isFinite(Number(d.id)) && Number(d.id) > 0 ? Number(d.id) : undefined,
       payment_url: d.payment_url,
       payment_link: d.payment_link,
       payment_url_full: d.payment_url_full,

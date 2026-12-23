@@ -4,21 +4,22 @@
 // never part of the landing page's initial bundle.
 import { parseNationalInput } from '../../../utils/phone'
 import type { ContactRequestInput, WaybillRequestInput } from '../../../services/quoteRequestService'
+import { JOURNEY_AR, type JourneyValidation } from '../../../content/journeyI18n'
 import { buildShipmentPayload, isInternational, parseDecimal, type JourneyState, type PartyState, type PhoneState } from './journeyState'
 
-export function validatePhone(phone: PhoneState): { e164?: string; error?: string } {
-  if (!phone.raw.trim()) return { error: 'رقم الجوال مطلوب' }
+export function validatePhone(phone: PhoneState, v: JourneyValidation = JOURNEY_AR.validation): { e164?: string; error?: string } {
+  if (!phone.raw.trim()) return { error: v.phoneRequired }
   const result = parseNationalInput(phone.raw, phone.country)
-  if (!result.isValid || !result.e164) return { error: 'رقم الجوال غير صحيح للدولة المختارة' }
+  if (!result.isValid || !result.e164) return { error: v.phoneInvalid }
   return { e164: result.e164 }
 }
 
 export type ContactErrors = { name?: string; phone?: string }
 
-export function validateContact(state: JourneyState): ContactErrors {
+export function validateContact(state: JourneyState, v: JourneyValidation = JOURNEY_AR.validation): ContactErrors {
   const errors: ContactErrors = {}
-  if (state.contact.name.trim().length < 2) errors.name = 'الاسم مطلوب'
-  const phone = validatePhone(state.contact.phone)
+  if (state.contact.name.trim().length < 2) errors.name = v.nameRequired
+  const phone = validatePhone(state.contact.phone, v)
   if (phone.error) errors.phone = phone.error
   return errors
 }
@@ -30,7 +31,9 @@ export function buildContactPayload(state: JourneyState, clientRequestId: string
     name: state.contact.name.trim(),
     phone,
     origin_country: state.origin || undefined,
+    origin_city: state.originCity.trim() || undefined,
     destination_country: state.destination || undefined,
+    destination_city: state.destinationCity.trim() || undefined,
     service_name: state.serviceName || undefined,
     client_request_id: clientRequestId,
     ...buildShipmentPayload(state),
@@ -40,25 +43,25 @@ export function buildContactPayload(state: JourneyState, clientRequestId: string
 export type PartyErrors = Partial<Record<'name' | 'phone' | 'address_line' | 'city', string>>
 export type WaybillErrors = { sender: PartyErrors; receiver: PartyErrors; contents?: string; declaredValue?: string }
 
-function validateParty(p: PartyState): PartyErrors {
+function validateParty(p: PartyState, v: JourneyValidation): PartyErrors {
   const e: PartyErrors = {}
-  if (p.name.trim().length < 2) e.name = 'الاسم مطلوب'
-  const phone = validatePhone(p.phone)
+  if (p.name.trim().length < 2) e.name = v.nameRequired
+  const phone = validatePhone(p.phone, v)
   if (phone.error) e.phone = phone.error
-  if (p.address_line.trim().length < 3) e.address_line = 'العنوان مطلوب'
-  if (!p.city.trim()) e.city = 'المدينة مطلوبة'
+  if (p.address_line.trim().length < 3) e.address_line = v.addressRequired
+  if (!p.city.trim()) e.city = v.cityRequired
   return e
 }
 
-export function validateWaybill(state: JourneyState): WaybillErrors {
+export function validateWaybill(state: JourneyState, v: JourneyValidation = JOURNEY_AR.validation): WaybillErrors {
   const errors: WaybillErrors = {
-    sender: validateParty(state.waybill.sender),
-    receiver: validateParty(state.waybill.receiver),
+    sender: validateParty(state.waybill.sender, v),
+    receiver: validateParty(state.waybill.receiver, v),
   }
-  if (state.waybill.contents.trim().length < 2) errors.contents = 'اذكر محتويات الشحنة'
+  if (state.waybill.contents.trim().length < 2) errors.contents = v.contentsRequired
   if (state.waybill.declaredValue.trim()) {
-    const v = parseDecimal(state.waybill.declaredValue)
-    if (v === null || v <= 0) errors.declaredValue = 'أدخل قيمة صحيحة أكبر من صفر'
+    const value = parseDecimal(state.waybill.declaredValue)
+    if (value === null || value <= 0) errors.declaredValue = v.valueInvalid
   }
   return errors
 }
@@ -83,7 +86,9 @@ export function buildWaybillPayload(state: JourneyState, clientRequestId: string
   return {
     request_type: 'waybill',
     origin_country: state.origin,
+    origin_city: state.originCity.trim() || state.waybill.sender.city.trim() || undefined,
     destination_country: state.destination,
+    destination_city: state.destinationCity.trim() || state.waybill.receiver.city.trim() || undefined,
     shipment_type: state.shipmentType ?? 'package',
     ...buildShipmentPayload(state),
     contents: state.waybill.contents.trim(),

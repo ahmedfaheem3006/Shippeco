@@ -10,10 +10,12 @@ import { ExportDialog } from "../components/shared/ExportDialog";
 import { QuickAddCustomerModal } from "../components/shared/QuickAddCustomerModal";
 import type { ExportFormat } from "../utils/exportPeriods";
 import { openWhatsApp } from "../utils/whatsapp";
-import { createPaymentLink } from "../services/paymobService";
+import { CombinedPaymentDialog, type SelectedInvoice } from "../components/Clients/CombinedPaymentDialog";
 import { downloadInvoicePDF } from "../utils/pdfGenerator";
 import { loadPdfExportLibs } from "../utils/loadPdfExportLibs";
 import { useSettingsStore } from "../hooks/useSettingsStore";
+import { useAuthStore } from "../hooks/useAuthStore";
+import { can } from "../utils/permissions";
 import {
   Users,
   Download,
@@ -1011,7 +1013,7 @@ function ClientProfilePage({
 }) {
   const [invoiceFilter, setInvoiceFilter] = useState<string>("all");
   const [selectedInvs, setSelectedInvs] = useState<string[]>([]);
-  const [creatingLink, setCreatingLink] = useState(false);
+  const [payDialogInvoices, setPayDialogInvoices] = useState<SelectedInvoice[] | null>(null);
   const invoiceTemplate = useSettingsStore(s => s.invoiceTemplate);
   const client: ClientRecord | null = profile?.client || null;
   const allInvoices: ClientProfileInvoice[] = profile?.invoices || [];
@@ -1060,37 +1062,22 @@ function ClientProfilePage({
     }
   };
 
-  const handleBulkPaymob = async () => {
-    if (!client || selectedInvs.length === 0 || creatingLink) return;
-    
-    const selectedData = allInvoices.filter(i => selectedInvs.includes(i.id));
-    const total = selectedData.reduce((sum, i) => sum + realRemaining(i), 0);
-    
-    if (total <= 0) {
-      alert("المبلغ الإجمالي يجب أن يكون أكبر من صفر");
-      return;
-    }
+  /** Only invoices that still owe money can go on a payment link. */
+  const isPayable = (inv: ClientProfileInvoice) => {
+    const st = realStatus(inv);
+    return (st === "unpaid" || st === "partial") && realRemaining(inv) > 0;
+  };
+  const selectedPayable = allInvoices.filter(i => selectedInvs.includes(i.id) && isPayable(i));
+  const selectedExcluded = selectedInvs.length - selectedPayable.length;
 
-    setCreatingLink(true);
-    try {
-      const res = await createPaymentLink({
-        invoice_ids: selectedInvs.map(id => Number(id)),
-        amount: total,
-        client_name: client.name,
-        client_phone: client.phone || '0500000000',
-        description: `دفع ${selectedInvs.length} فواتير للعميل ${client.name}`
-      });
-
-      const url = res.payment_url_full || res.payment_url;
-      if (url) {
-        window.open(url, '_blank');
-        setSelectedInvs([]);
-      }
-    } catch (err: any) {
-      alert(err.message || "فشل إنشاء الرابط");
-    } finally {
-      setCreatingLink(false);
-    }
+  const handleBulkPaymob = () => {
+    if (!client || selectedPayable.length === 0) return;
+    // The server re-prices the selection; this list is only what the employee picked.
+    setPayDialogInvoices(selectedPayable.map(i => ({
+      id: Number(i.id),
+      invoice_number: i.daftra_id || null,
+      remaining: realRemaining(i),
+    })));
   };
 
   const handleSelectedPDF = useCallback(async () => {
@@ -1600,14 +1587,25 @@ function ClientProfilePage({
               {selectedInvs.length > 0 && (
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={handleBulkPaymob}
-                    disabled={creatingLink}
-                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg shadow-indigo-500/20 transition-all active:scale-95 disabled:opacity-50"
+                    disabled={selectedPayable.length === 0}
+                    data-testid="client-profile-create-payment-link"
+                    title={
+                      selectedPayable.length === 0
+                        ? "الفواتير المختارة مدفوعة بالكامل أو مرتجعة"
+                        : selectedExcluded > 0
+                          ? `سيتم استبعاد ${selectedExcluded} فاتورة مدفوعة أو مرتجعة`
+                          : undefined
+                    }
+                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg shadow-indigo-500/20 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {creatingLink ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />}
-                    <span>إنشاء رابط دفع ({selectedInvs.length})</span>
+                    <CreditCard size={16} />
+                    <span>
+                      {selectedPayable.length > 1 ? "رابط دفع موحّد" : "إنشاء رابط دفع"} ({selectedPayable.length})
+                    </span>
                     <span className="font-inter border-r border-indigo-400 pr-2 mr-2">
-                      {formatSar(invoices.filter(i => selectedInvs.includes(i.id)).reduce((s, i) => s + realRemaining(i), 0))}
+                      {formatSar(selectedPayable.reduce((s, i) => s + realRemaining(i), 0))}
                     </span>
                   </button>
                   <button
@@ -1627,6 +1625,19 @@ function ClientProfilePage({
           );
         })()}
       </div>
+
+      {payDialogInvoices && client && (
+        <CombinedPaymentDialog
+          open
+          clientId={Number(client.id)}
+          clientName={client.name}
+          clientPhone={client.phone || null}
+          invoices={payDialogInvoices}
+          onClose={() => setPayDialogInvoices(null)}
+          onCreated={() => setSelectedInvs([])}
+          onPaymentApplied={() => { void cli.reloadProfile?.(); }}
+        />
+      )}
     </div>
   );
 }
@@ -1637,6 +1648,7 @@ function ClientProfilePage({
 
 export function ClientsPage() {
   const cli = useClientsPage();
+  const canExport = can(useAuthStore((s) => s.user), "exports.run");
   const [exportFormat, setExportFormat] = useState<ExportFormat | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -1674,7 +1686,7 @@ export function ClientsPage() {
             <UserPlus size={16} />
             <span>إضافة عميل جديد</span>
           </button>
-          <button
+          {canExport && <><button
             className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 disabled:opacity-50"
             onClick={() => setExportFormat("xlsx")}
             disabled={exportFormat !== null}
@@ -1691,7 +1703,7 @@ export function ClientsPage() {
           >
             <Download size={15} />
             <span className="hidden sm:inline">CSV</span>
-          </button>
+          </button></>}
           <button
             className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 disabled:opacity-50"
             onClick={() => void cli.refresh()}

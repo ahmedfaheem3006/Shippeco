@@ -4,13 +4,28 @@ import {
   Package, Shield, Eye, EyeOff, Truck, Globe, 
   ArrowRight, Sparkles, CheckCircle2
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import shippecLogo from '../assets/shippec.jpeg'
 
 export function LoginPage() {
   const lg = useLoginPage()
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+
+  // Private staff entrance: never indexed (the server also sends X-Robots-Tag).
+  useEffect(() => {
+    const meta = document.createElement('meta')
+    meta.name = 'robots'
+    meta.content = 'noindex, nofollow'
+    meta.setAttribute('data-staff-login', '')
+    document.head.appendChild(meta)
+    const prevTitle = document.title
+    document.title = 'SHIPPEC ERP'
+    return () => {
+      meta.remove()
+      document.title = prevTitle
+    }
+  }, [])
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row font-cairo" dir="rtl">
@@ -307,6 +322,7 @@ export function LoginPage() {
               <button
                 className="w-full relative overflow-hidden bg-gradient-to-l from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold py-4 px-6 rounded-xl flex items-center justify-center gap-2.5 focus:ring-4 focus:ring-indigo-500/30 transition-all disabled:opacity-60 disabled:cursor-not-allowed shadow-xl shadow-indigo-600/25 hover:shadow-indigo-500/40 active:scale-[0.98] text-[15px] group"
                 type="button"
+                data-testid="staff-login-submit"
                 disabled={!lg.canLogin || lg.loading}
                 onClick={() => void (lg.isRegister ? lg.register() : lg.login())}
               >
@@ -331,37 +347,10 @@ export function LoginPage() {
               </button>
             </div>
 
-            {/* Divider */}
-            <div className="relative py-3">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200 dark:border-slate-800" />
-              </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-gray-50 dark:bg-slate-950 px-4 text-gray-400 dark:text-gray-600 font-medium">
-                  {lg.isRegister ? 'لديك حساب بالفعل؟' : 'ليس لديك حساب؟'}
-                </span>
-              </div>
-            </div>
-
-            {/* Toggle Register/Login */}
-            <button
-              type="button"
-              className="w-full py-3.5 px-4 rounded-xl border-2 border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300 font-bold text-sm hover:border-indigo-300 dark:hover:border-indigo-700 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-all flex items-center justify-center gap-2 active:scale-[0.98]"
-              onClick={() => lg.setIsRegister(!lg.isRegister)}
-              disabled={lg.loading}
-            >
-              {lg.isRegister ? (
-                <>
-                  <Lock size={16} />
-                  سجّل دخولك
-                </>
-              ) : (
-                <>
-                  <User size={16} />
-                  أنشئ حساباً جديداً
-                </>
-              )}
-            </button>
+            {/* Staff accounts are created by an administrator — there is no self-registration here. */}
+            <p className="text-center text-xs text-gray-500 dark:text-gray-400 pt-2" data-testid="staff-login-no-register">
+              حسابات الموظفين يُنشئها مدير النظام من «إدارة المستخدمين».
+            </p>
           </div>
 
           {/* Error/Success Message */}

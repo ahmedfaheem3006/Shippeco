@@ -6,9 +6,13 @@ import {
 import { SearchableSelect } from '../components/shared/SearchableSelect'
 import { SURCHARGE_DEFS, computeAutoSurcharges } from '../utils/surcharges'
 import styles from './NewInvoicePage.module.css'
+import { useAuthStore } from '../hooks/useAuthStore'
+import { can } from '../utils/permissions'
 
 export function CalculatorPage() {
   const calc = useCalculatorPage()
+  // DHL base rate / surcharges / margin breakdown: finance only (costs.view). Others see the customer price.
+  const showCosts = can(useAuthStore((s) => s.user), 'costs.view')
 
   return (
     <div className={styles.page}>
@@ -223,6 +227,7 @@ export function CalculatorPage() {
                   <span className={styles.calcResultValue} dir="ltr">{calc.result.actualKg} kg / {calc.result.volumetricKg} kg</span>
                   <span className={styles.calcResultLabel}>وزن المحاسبة</span>
                   <span className={styles.calcResultValue} dir="ltr">{calc.result.chargeableKg} kg</span>
+                  {showCosts && <>
                   <span className={styles.calcResultLabel}>تكلفة DHL الأساسية</span>
                   <span className={styles.calcResultValue}>{calc.result.baseRate.toFixed(2)} ر.س</span>
                   <span className={styles.calcResultLabel}>رسوم الوقود ({calc.result.fuelPct}%)</span>
@@ -231,6 +236,7 @@ export function CalculatorPage() {
                   <span className={styles.calcResultValue} style={{ color: '#16a34a' }}>+{calc.result.goGreen.toFixed(2)} ر.س</span>
                   <span className={styles.calcResultLabel}>صافي الربح المُقدر ({calc.result.profitPct}%)</span>
                   <span className={styles.calcResultValue} style={{ color: '#6366f1' }}>+{calc.result.markup.toFixed(2)} ر.س</span>
+                  </>}
                 </div>
                 
                 <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-xl p-4 text-center mt-4">

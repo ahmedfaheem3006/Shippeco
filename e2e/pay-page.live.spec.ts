@@ -94,7 +94,7 @@ test('customer: e-mail → one click → Paymob (same tab) → declined → retr
   const clientEmail = `client.record.${Date.now()}@gmail.com`
   const payerEmail = `payer.e2e.${Date.now()}@gmail.com`
   const inv = await newInvoiceWithClientEmail(admin.token, 1, clientEmail)
-  const link = await call<{ id: number }>('/paymob/create-link', {
+  const link = await call<{ id: number; public_token: string }>('/paymob/create-link', {
     method: 'POST', token: admin.token, body: { amount: 1, client_name: 'إبراهيم - اختبار', client_phone: '0551234567', invoice_id: inv.id },
   })
 
@@ -111,7 +111,7 @@ test('customer: e-mail → one click → Paymob (same tab) → declined → retr
   const row = staff.locator('tr', { hasText: inv.invoice_number }).first()
   await expect(row).toContainText('غير مدفوعة')
 
-  const page = await phone(browser, `/pay/${link.id}`)
+  const page = await phone(browser, `/pay/${link.public_token}`)
   await expect(page.getByLabel(/البريد الإلكتروني لاستلام إيصال السداد/)).toBeVisible()
   await expect(page.locator('iframe')).toHaveCount(0)
   await expect(page.getByText('هل تواجه مشكلة')).toHaveCount(0)
@@ -136,12 +136,12 @@ test('customer: e-mail → one click → Paymob (same tab) → declined → retr
   expect(all.length - before).toBe(1) // double click → one checkout
   const first = all[all.length - 1]
   expect(first.body.billing_data.email).toBe(payerEmail)
-  expect(first.body.redirection_url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/pay/${link.id}$`))
+  expect(first.body.redirection_url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/pay/${link.public_token}$`))
 
   // Paymob sends the customer back after a DECLINE
   const declined = transaction(first.order_id, 100, false)
   await paymobKnows(declined)
-  await page.goto(`/pay/${link.id}?id=${declined.id}&order=${first.order_id}&success=false`)
+  await page.goto(`/pay/${link.public_token}?id=${declined.id}&order=${first.order_id}&success=false`)
   await expect(page.getByText('لم تكتمل عملية الدفع')).toBeVisible({ timeout: 15_000 })
   await page.screenshot({ path: shots('3-declined'), fullPage: true })
   expect((await call<any>(`/invoices/${inv.id}?strict=1`, { token: admin.token })).payment_status).toBe(0)
@@ -161,7 +161,7 @@ test('customer: e-mail → one click → Paymob (same tab) → declined → retr
   const ok = transaction(second.order_id, 100, true)
   await paymobKnows(ok)
   const t0 = Date.now()
-  await page.goto(`/pay/${link.id}?id=${ok.id}&order=${second.order_id}&success=true`)
+  await page.goto(`/pay/${link.public_token}?id=${ok.id}&order=${second.order_id}&success=true`)
   await expect(page.getByText('تم سداد الفاتورة بنجاح')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(/جارٍ إرسال إيصال السداد|سلّمنا إيصال السداد/).first()).toBeVisible({ timeout: 15_000 })
   await page.screenshot({ path: shots('4-paid'), fullPage: true })
@@ -198,13 +198,13 @@ test('customer: e-mail → one click → Paymob (same tab) → declined → retr
 
 test('two people on one link: each paid transaction is receipted to its own attempt e-mail', async ({ browser }) => {
   const inv = await newInvoiceWithClientEmail(admin.token, 2, `client.two.${Date.now()}@gmail.com`)
-  const link = await call<{ id: number }>('/paymob/create-link', {
+  const link = await call<{ id: number; public_token: string }>('/paymob/create-link', {
     method: 'POST', token: admin.token, body: { amount: 1, client_name: 'عميل', client_phone: '0551234567', invoice_id: inv.id },
   })
   const a = `person.a.${Date.now()}@gmail.com`
   const b = `person.b.${Date.now()}@outlook.com`
-  const pa = await phone(browser, `/pay/${link.id}`)
-  const pb = await phone(browser, `/pay/${link.id}`)
+  const pa = await phone(browser, `/pay/${link.public_token}`)
+  const pb = await phone(browser, `/pay/${link.public_token}`)
   for (const [p, e, ph] of [[pa, a, '0551111111'], [pb, b, '0552222222']] as const) {
     await p.getByLabel(/البريد الإلكتروني لاستلام إيصال السداد/).fill(e)
     await p.getByLabel('رقم الجوال').fill(ph)
@@ -217,7 +217,7 @@ test('two people on one link: each paid transaction is receipted to its own atte
   for (const [i, p] of [[ib, pb], [ia, pa]] as const) {
     const t = transaction(i.order_id, 100)
     await paymobKnows(t)
-    await p.goto(`/pay/${link.id}?id=${t.id}&order=${i.order_id}&success=true`)
+    await p.goto(`/pay/${link.public_token}?id=${t.id}&order=${i.order_id}&success=true`)
     await expect(p.getByText('تم سداد الفاتورة بنجاح')).toBeVisible({ timeout: 15_000 })
   }
   await expect.poll(async () => (await call<any[]>(`/invoices/${inv.id}/emails`, { token: admin.token })).length, { timeout: 20_000 }).toBe(2)

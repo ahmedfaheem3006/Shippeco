@@ -91,7 +91,7 @@ class ApiClient {
     
     if (res.status === 401) {
       if (!res.url.includes('/auth/login')) {
-        useAuthStore.getState().logout();
+        useAuthStore.getState().logout({ keepLocation: true });
         throw new Error('جلسة العمل منتهية. الرجاء تسجيل الدخول مجدداً.');
       }
       return json;

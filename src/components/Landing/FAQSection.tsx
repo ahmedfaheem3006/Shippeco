@@ -1,16 +1,17 @@
 import { ChevronDown } from 'lucide-react'
-import { FAQ } from '../../content/landingPageContent'
+import { useLanding } from '../../content/landingI18n'
 
 export function LandingFAQ() {
+  const copy = useLanding()
   return (
     <section id="faq" className="scroll-mt-20 bg-gray-50 border-y border-gray-100">
       <div className="max-w-3xl mx-auto px-5 py-16 md:py-20 shp-reveal">
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-center text-gray-900">الأسئلة الشائعة</h2>
+        <h2 className="text-2xl sm:text-3xl font-extrabold text-center text-gray-900">{copy.faqTitle}</h2>
 
         {/* Native <details>/<summary>: keyboard-accessible (Tab + Enter/Space)
             and screen-reader friendly by default, with zero JS needed. */}
         <div className="mt-8 flex flex-col gap-3">
-          {FAQ.map((item) => (
+          {copy.faq.map((item) => (
             <details
               key={item.q}
               className="shp-faq group bg-white rounded-2xl border border-gray-200 shadow-sm open:shadow-md transition-shadow"

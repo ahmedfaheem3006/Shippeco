@@ -26,7 +26,10 @@ export type ShipmentParty = {
 
 type SharedFields = {
   origin_country?: string
+  /** Optional free-text city from the route step (Backend: origin_city). */
+  origin_city?: string
   destination_country?: string
+  destination_city?: string
   shipment_type?: 'document' | 'package'
   packages?: ShipmentPackage[]
   service_name?: string

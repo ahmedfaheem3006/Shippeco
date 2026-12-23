@@ -1,21 +1,15 @@
 import { useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { AlertCircle, Pencil, Clock } from 'lucide-react'
-import { JOURNEY, QUOTE_FORM } from '../../../content/landingPageContent'
-import { countryNameAr as countryName } from '../../../utils/countries'
+import { countryLabel, useJourney, type JourneyCopy } from '../../../content/journeyI18n'
 import { PhoneField } from '../../shared/PhoneField'
 import { Honeypot, NumberUnitField, TextField } from './fields'
 import { buildShipmentPayload, isInternational, type JourneyState, type PartyState, type Stage } from './journeyState'
 import { hasWaybillErrors, validatePhone, validateWaybill, type PartyErrors } from './journeyPhone'
 import type { SubmitState, Updater } from './ShippingJourney'
 import { StageNav } from './StageNav'
+import { localizeServerErrors, localizeServerMessage } from './serverErrors'
 
-const w = JOURNEY.waybillForm
-const CURRENCIES = [
-  { code: 'SAR', label: 'ريال سعودي' },
-  { code: 'EGP', label: 'جنيه مصري' },
-  { code: 'USD', label: 'دولار أمريكي' },
-  { code: 'EUR', label: 'يورو' },
-]
+const CURRENCY_CODES = ['SAR', 'EGP', 'USD', 'EUR'] as const
 
 function PartyBlock({
   prefix, title, party, errors, onChange,
@@ -26,6 +20,8 @@ function PartyBlock({
   errors: PartyErrors
   onChange: (fn: (p: PartyState) => PartyState) => void
 }) {
+  const t = useJourney()
+  const w = t.waybillForm
   return (
     <fieldset className="flex flex-col gap-4 rounded-2xl border border-gray-200 p-4">
       <legend className="px-2 text-sm font-extrabold text-gray-800">{title}</legend>
@@ -38,6 +34,7 @@ function PartyBlock({
           error={errors.phone}
           country={party.phone.country}
           onCountryChange={(country) => onChange((p) => ({ ...p, phone: { ...p.phone, country } }))}
+          lang={t.lang}
           rawValue={party.phone.raw}
           onRawChange={(raw) => onChange((p) => ({ ...p, phone: { ...p.phone, raw } }))}
         />
@@ -71,14 +68,17 @@ export function WaybillStage({
   onBack: () => void
   onContinue: () => void
 }) {
+  const t = useJourney()
+  const w = t.waybillForm
   const [attempted, setAttempted] = useState(false)
-  const client = validateWaybill(state)
+  const client = validateWaybill(state, t.validation)
   const international = isInternational(state)
+  const serverErrs = serverErrors ? localizeServerErrors(serverErrors, t) : undefined
 
-  const senderErrors = { ...serverPartyErrors(serverErrors, 'sender'), ...(attempted ? client.sender : {}) }
-  const receiverErrors = { ...serverPartyErrors(serverErrors, 'receiver'), ...(attempted ? client.receiver : {}) }
-  const contentsError = (attempted && client.contents) || serverErrors?.contents
-  const valueError = (attempted && client.declaredValue) || serverErrors?.declared_value
+  const senderErrors = { ...serverPartyErrors(serverErrs, 'sender'), ...(attempted ? client.sender : {}) }
+  const receiverErrors = { ...serverPartyErrors(serverErrs, 'receiver'), ...(attempted ? client.receiver : {}) }
+  const contentsError = (attempted && client.contents) || serverErrs?.contents
+  const valueError = (attempted && client.declaredValue) || serverErrs?.declared_value
 
   const setWaybill = (patch: Partial<JourneyState['waybill']>) => update((s) => ({ ...s, waybill: { ...s.waybill, ...patch } }))
 
@@ -98,10 +98,10 @@ export function WaybillStage({
         {w.title}
       </h3>
 
-      {serverErrors && Object.keys(serverErrors).length > 0 && (
+      {serverErrs && Object.keys(serverErrs).length > 0 && (
         <div role="alert" className="flex items-center gap-2 text-sm font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           <AlertCircle size={16} aria-hidden="true" />
-          {QUOTE_FORM.fieldErrorsMessage}
+          {t.fieldErrorsMessage}
         </div>
       )}
 
@@ -125,7 +125,7 @@ export function WaybillStage({
         label={w.contentsLabel}
         required
         multiline
-        placeholder="مثال: ملابس، مستندات رسمية، إكسسوارات..."
+        placeholder={w.contentsPlaceholder}
         value={state.waybill.contents}
         onChange={(v) => setWaybill({ contents: v })}
         error={contentsError || undefined}
@@ -134,7 +134,7 @@ export function WaybillStage({
       {/* Value / customs only matter when the shipment crosses a border. */}
       {international && (
         <fieldset className="flex flex-col gap-4 rounded-2xl border border-gray-200 p-4">
-          <legend className="px-2 text-sm font-extrabold text-gray-800">معلومات الشحن الدولي</legend>
+          <legend className="px-2 text-sm font-extrabold text-gray-800">{w.internationalTitle}</legend>
           <div className="grid grid-cols-2 gap-4">
             <NumberUnitField
               id="waybill-value"
@@ -152,8 +152,8 @@ export function WaybillStage({
                 onChange={(e) => setWaybill({ declaredCurrency: e.target.value })}
                 className="w-full h-12 bg-gray-50 border border-gray-200 rounded-xl px-4 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
               >
-                {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>{c.label} ({c.code})</option>
+                {CURRENCY_CODES.map((code) => (
+                  <option key={code} value={code}>{w.currencies[code]} ({code})</option>
                 ))}
               </select>
             </div>
@@ -162,19 +162,20 @@ export function WaybillStage({
             id="waybill-customs"
             label={w.customsInfoLabel}
             multiline
-            placeholder="أي معلومات تساعد في إجراءات التخليص (اختياري)"
+            placeholder={w.customsPlaceholder}
             value={state.waybill.customsInfo}
             onChange={(v) => setWaybill({ customsInfo: v })}
           />
         </fieldset>
       )}
 
-      <StageNav onBack={onBack} submitType continueLabel="مراجعة الطلب" />
+      <StageNav onBack={onBack} submitType continueLabel={w.reviewCta} />
     </form>
   )
 }
 
 function ReviewRow({ label, children, onEdit }: { label: string; children: ReactNode; onEdit?: () => void }) {
+  const t = useJourney()
   return (
     <div className="flex items-start justify-between gap-3 py-3 border-b border-gray-100 last:border-0">
       <div className="min-w-0">
@@ -184,20 +185,20 @@ function ReviewRow({ label, children, onEdit }: { label: string; children: React
       {onEdit && (
         <button type="button" onClick={onEdit} className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:bg-indigo-50 px-2 py-1 rounded-lg">
           <Pencil size={12} aria-hidden="true" />
-          تعديل
+          {t.edit}
         </button>
       )}
     </div>
   )
 }
 
-function partySummary(p: PartyState) {
-  const phone = validatePhone(p.phone).e164
+function partySummary(p: PartyState, t: JourneyCopy) {
+  const phone = validatePhone(p.phone, t.validation).e164
   return (
     <>
       {p.name} — <bdi dir="ltr">{phone}</bdi>
       <br />
-      {p.address_line}، {p.city}
+      {p.address_line}{t.lang === 'ar' ? '، ' : ', '}{p.city}
       {p.postal_code ? <> — <bdi dir="ltr">{p.postal_code}</bdi></> : null}
     </>
   )
@@ -215,8 +216,11 @@ export function WaybillReviewStage({
   onBack: () => void
   onSubmit: () => void
 }) {
+  const t = useJourney()
+  const w = t.waybillForm
   const shipment = buildShipmentPayload(state)
   const international = isInternational(state)
+  const arrow = t.dir === 'rtl' ? '←' : '→'
 
   return (
     <form
@@ -232,11 +236,12 @@ export function WaybillReviewStage({
       </h3>
 
       <div className="rounded-2xl border border-gray-200 px-4">
-        <ReviewRow label="المسار" onEdit={() => onEdit('route')}>
-          {countryName(state.origin)} ← {countryName(state.destination)}
+        <ReviewRow label={w.reviewRoute} onEdit={() => onEdit('route')}>
+          {countryLabel(state.origin, t.lang)}{state.originCity.trim() ? ` (${state.originCity.trim()})` : ''} {arrow}{' '}
+          {countryLabel(state.destination, t.lang)}{state.destinationCity.trim() ? ` (${state.destinationCity.trim()})` : ''}
         </ReviewRow>
-        <ReviewRow label="الشحنة" onEdit={() => onEdit('details')}>
-          {shipment.shipment_type === 'document' ? 'مستندات' : `طرد × ${shipment.packages?.length ?? 0}`}
+        <ReviewRow label={w.reviewShipment} onEdit={() => onEdit('details')}>
+          {shipment.shipment_type === 'document' ? t.type.document.title : w.packageCount(shipment.packages?.length ?? 0)}
           <ul className="mt-1 text-xs text-gray-600" dir="ltr">
             {shipment.packages?.map((p, i) => (
               <li key={i}>
@@ -245,15 +250,15 @@ export function WaybillReviewStage({
             ))}
           </ul>
         </ReviewRow>
-        <ReviewRow label={w.senderTitle} onEdit={() => onEdit('waybill')}>{partySummary(state.waybill.sender)}</ReviewRow>
-        <ReviewRow label={w.receiverTitle} onEdit={() => onEdit('waybill')}>{partySummary(state.waybill.receiver)}</ReviewRow>
+        <ReviewRow label={w.senderTitle} onEdit={() => onEdit('waybill')}>{partySummary(state.waybill.sender, t)}</ReviewRow>
+        <ReviewRow label={w.receiverTitle} onEdit={() => onEdit('waybill')}>{partySummary(state.waybill.receiver, t)}</ReviewRow>
         <ReviewRow label={w.contentsLabel} onEdit={() => onEdit('waybill')}>{state.waybill.contents}</ReviewRow>
         {international && state.waybill.declaredValue && (
-          <ReviewRow label="القيمة التقريبية" onEdit={() => onEdit('waybill')}>
+          <ReviewRow label={w.reviewValue} onEdit={() => onEdit('waybill')}>
             <bdi dir="ltr">{state.waybill.declaredValue} {state.waybill.declaredCurrency}</bdi>
           </ReviewRow>
         )}
-        {state.serviceName && <ReviewRow label="الخدمة المطلوبة">{state.serviceName}</ReviewRow>}
+        {state.serviceName && <ReviewRow label={w.reviewService}>{state.serviceName}</ReviewRow>}
       </div>
 
       <p className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
@@ -264,12 +269,12 @@ export function WaybillReviewStage({
       {submit.status === 'error' && submit.kind === 'waybill' && submit.message && (
         <div role="alert" className="flex items-center gap-2 text-sm font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           <AlertCircle size={16} aria-hidden="true" />
-          {submit.message}
+          {localizeServerMessage(submit.message, t)}
         </div>
       )}
 
       <StageNav onBack={onBack} submitType continueLabel={w.submitLabel} submitting={submit.status === 'submitting'} />
-      <p className="text-xs text-gray-400 text-center">{QUOTE_FORM.privacyNote}</p>
+      <p className="text-xs text-gray-400 text-center">{t.privacyNote}</p>
     </form>
   )
 }

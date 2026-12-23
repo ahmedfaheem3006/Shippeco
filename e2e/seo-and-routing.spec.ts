@@ -58,8 +58,10 @@ test('public homepage ("/") is real prerendered content, indexable, with the rig
   expect(res?.headers()['x-robots-tag']).toBeUndefined()
 
   await expect(page).toHaveTitle(/شيب بيك/)
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('شيب بيك')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('اشحن من السعودية وإليها')
   await expect(page.getByRole('link', { name: 'تسجيل الدخول', exact: true }).first()).toBeVisible()
+  // The public site never links to the private staff login.
+  expect(await page.locator('a[href*="emploginid"]').count()).toBe(0)
 
   // The raw HTML (no JS) must already contain the real content — this is
   // what proves prerendering actually happened, not just client rendering.
@@ -68,6 +70,8 @@ test('public homepage ("/") is real prerendered content, indexable, with the rig
   expect(raw).toContain('<link rel="canonical" href="https://shippeco.com/" />')
   expect(raw).toMatch(/<meta name="robots" content="index, follow" \/>/)
   expect(raw).toContain('"@type":"Organization"')
+  expect(raw).toContain('اشحن من السعودية وإليها')
+  expect(raw).not.toContain('emploginid')
 })
 
 test('protected app routes serve noindex (header + meta) and still boot the SPA', async ({ page, request }) => {
@@ -76,15 +80,29 @@ test('protected app routes serve noindex (header + meta) and still boot the SPA'
   const raw = await res.text()
   expect(raw).toMatch(/<meta name="robots" content="noindex, nofollow" \/>/)
 
-  // Unauthenticated direct navigation to a protected route must land on login.
+  // Unauthenticated direct navigation to a protected ERP route lands on the
+  // private staff login, keeping the requested page for after sign-in.
   await page.goto(`${BASE}/dashboard`)
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/\/emploginid\?next=%2Fdashboard$/)
 })
 
-test('direct navigation to /login renders the login form (clean URL, no #)', async ({ page }) => {
+test('direct navigation to /login renders the CUSTOMER login form (clean URL, no #)', async ({ page }) => {
   await page.goto(`${BASE}/login`)
   await expect(page).toHaveURL(`${BASE}/login`)
+  await expect(page.getByTestId('customer-login-page')).toBeVisible()
   await expect(page.locator('input[type="password"]')).toBeVisible()
+  expect(await page.locator('a[href*="emploginid"]').count()).toBe(0)
+})
+
+test('/emploginid is the staff login: noindex, no self-registration, not in the sitemap', async ({ page, request }) => {
+  const res = await request.get(`${BASE}/emploginid`)
+  expect(res.headers()['x-robots-tag']).toBe('noindex, nofollow')
+  await page.goto(`${BASE}/emploginid`)
+  await expect(page.locator('input[type="password"]')).toBeVisible()
+  await expect(page.getByTestId('staff-login-no-register')).toBeVisible()
+  await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toHaveCount(1)
+  const sitemap = await (await request.get(`${BASE}/sitemap.xml`)).text()
+  expect(sitemap).not.toContain('emploginid')
 })
 
 test('a public payment link route (/pay/:id) loads directly without requiring auth', async ({ page }) => {
