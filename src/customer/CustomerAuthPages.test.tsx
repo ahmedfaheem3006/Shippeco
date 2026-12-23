@@ -159,4 +159,37 @@ describe('customer auth pages', () => {
     expect(await screen.findByTestId('reset-done')).toBeTruthy()
     expect(useCustomerAuthStore.getState().token).toBeNull()
   })
+
+  it('login and register use the shared authentication design (staff look) without any staff link', () => {
+    for (const [path, el, testId] of [['/login', <CustomerLoginPage />, 'customer-login-page'], ['/register', <CustomerRegisterPage />, 'customer-register-page']] as const) {
+      const { unmount } = renderAt(path, el)
+      const root = screen.getByTestId(testId)
+      expect(root.hasAttribute('data-auth-layout')).toBe(true)
+      expect(root.getAttribute('dir')).toBe('rtl')
+      expect(screen.getByTestId('auth-brand-panel')).toBeTruthy()
+      expect(screen.getByTestId('auth-lang-toggle').textContent).toContain('English')
+      expect(root.querySelector('a[href*="emploginid"]')).toBeNull()
+      expect(root.textContent).not.toContain('الموظفين')
+      unmount()
+    }
+  })
+
+  it('login links to register and forgot password; register links back to login (keeping a safe ?next=)', () => {
+    const { unmount } = renderAt('/login?next=%2Faccount%2Finvoices', <CustomerLoginPage />)
+    expect(screen.getByTestId('customer-register-link').getAttribute('href')).toBe('/register?next=%2Faccount%2Finvoices')
+    expect(screen.getByTestId('customer-forgot-link').getAttribute('href')).toBe('/forgot-password')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('مرحباً بعودتك')
+    unmount()
+    renderAt('/register', <CustomerRegisterPage />)
+    expect(screen.getByTestId('customer-login-link').getAttribute('href')).toBe('/login')
+  })
+
+  it('English: the whole page switches to LTR with translated labels', () => {
+    usePublicLang.getState().setLang('en')
+    renderAt('/register', <CustomerRegisterPage />)
+    expect(screen.getByTestId('customer-register-page').getAttribute('dir')).toBe('ltr')
+    for (const l of ['Full name', 'E-mail', 'Mobile number (optional)', 'Password', 'Confirm password']) expect(screen.getByLabelText(l)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Create an account')
+    expect(screen.getByTestId('customer-register-submit').textContent).toBe('Create account')
+  })
 })

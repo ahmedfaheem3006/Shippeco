@@ -107,6 +107,10 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-in { animation: none; }
+  /* Authentication pages (components/Auth/AuthLayout): the decorative orbs and
+     floating icons stay still; the loading spinner keeps turning. */
+  [data-auth-layout] .animate-pulse,
+  [data-auth-layout] .animate-bounce { animation: none; }
 }
 
 /* ── Modal dialog (src/components/shared/Dialog.tsx) ──

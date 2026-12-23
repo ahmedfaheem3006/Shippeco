@@ -6,6 +6,23 @@ export const CUSTOMER_DICT: Dict = {
   back_home: { ar: 'العودة للرئيسية', en: 'Back to home' },
   lang_switch: { ar: 'English', en: 'العربية' },
 
+  // Branding panel of the shared authentication design (same layout as the staff entrance).
+  auth_brand_platform: { ar: 'شحن دولي · DHL Express', en: 'International shipping · DHL Express' },
+  auth_brand_line1: { ar: 'اشحن من السعودية وإليها', en: 'Ship from and to Saudi Arabia' },
+  auth_brand_line2: { ar: 'بأسعار الشركات', en: 'at business rates' },
+  auth_brand_desc: { ar: 'تابع شحناتك وفواتيرك ومدفوعاتك في مكان واحد، مع دعم فريقنا حتى وصول شحنتك.', en: 'Follow your shipments, invoices and payments in one place — with our team’s support until your shipment arrives.' },
+  auth_feat_track_title: { ar: 'تتبع شحناتك', en: 'Track your shipments' },
+  auth_feat_track_desc: { ar: 'تابع حالة كل شحنة DHL Express من الاستلام حتى التسليم', en: 'Follow every DHL Express shipment from pickup to delivery' },
+  auth_feat_pay_title: { ar: 'دفع آمن', en: 'Secure payment' },
+  auth_feat_pay_desc: { ar: 'اطّلع على فواتيرك وادفعها أونلاين عبر روابط دفع آمنة', en: 'See your invoices and pay them online through secure payment links' },
+  auth_feat_support_title: { ar: 'دعم حتى الوصول', en: 'Support until delivery' },
+  auth_feat_support_desc: { ar: 'فريقنا معك عبر واتساب في كل خطوة', en: 'Our team is with you on WhatsApp at every step' },
+  auth_footer: { ar: '© 2026 ShipPec', en: '© 2026 ShipPec' },
+  login_terms: { ar: 'بتسجيل دخولك، أنت توافق على سياسة الاستخدام والخصوصية', en: 'By signing in, you agree to the terms of use and privacy policy' },
+  register_terms: { ar: 'بإنشاء حسابك، أنت توافق على سياسة الاستخدام والخصوصية', en: 'By creating an account, you agree to the terms of use and privacy policy' },
+  unverified_title: { ar: 'بانتظار تأكيد البريد', en: 'E-mail confirmation pending' },
+  ph_name: { ar: 'محمد أحمد', en: 'Your full name' },
+
   login_title: { ar: 'تسجيل الدخول', en: 'Sign in' },
   login_sub: { ar: 'ادخل إلى حسابك لمتابعة شحناتك وفواتيرك', en: 'Sign in to follow your shipments and invoices' },
   register_title: { ar: 'إنشاء حساب', en: 'Create an account' },

@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, MailCheck, XCircle } from 'lucide-react'
-import shippecLogo from '../assets/shippec.jpeg'
+import {
+  ArrowLeft, ArrowRight, CheckCircle2, Globe, KeyRound, Loader2, Lock, Mail, MailCheck,
+  MessageCircle, Package, Phone, RefreshCw, Send, Shield, User, XCircle, type LucideIcon,
+} from 'lucide-react'
+import {
+  AuthAltLine,
+  AuthFeedback,
+  AuthField,
+  AuthFootnote,
+  AuthFormHeader,
+  AuthLayout,
+  AuthNotice,
+  AuthPasswordField,
+  AuthResult,
+  AuthSubmitButton,
+  type AuthBrandContent,
+} from '../components/Auth/AuthLayout'
+import { authLinkCls, authTopBarItemCls } from '../components/Auth/authStyles'
 import { usePublicLang, useDocumentLang } from '../i18n/publicLang'
 import { safeCustomerRedirect } from '../utils/permissions'
 import { customerRequest } from './customerApi'
@@ -31,114 +46,62 @@ function usePageMeta(title: string) {
   }, [title])
 }
 
-/** Shared frame of the public auth pages: brand, language switch, back to home. */
-export function AuthShell({ title, subtitle, children, testId }: { title: string; subtitle?: string; children: ReactNode; testId: string }) {
+/** Branding of the customer pages: same panel as the staff entrance, customer wording. */
+function useCustomerBrand(): AuthBrandContent {
+  const { t } = useCustomerT()
+  return {
+    platform: t('auth_brand_platform'),
+    headline: [t('auth_brand_line1'), t('auth_brand_line2')],
+    description: t('auth_brand_desc'),
+    features: [
+      { icon: Package, title: t('auth_feat_track_title'), desc: t('auth_feat_track_desc') },
+      { icon: Shield, title: t('auth_feat_pay_title'), desc: t('auth_feat_pay_desc') },
+      { icon: MessageCircle, title: t('auth_feat_support_title'), desc: t('auth_feat_support_desc') },
+    ],
+    mobileSubtitle: t('brand_tagline'),
+    footer: t('auth_footer'),
+  }
+}
+
+/**
+ * Frame of the public customer auth pages: the shared authentication design
+ * (components/Auth/AuthLayout — the staff entrance's look) + back to home and
+ * the Arabic / English switch. No staff link, no staff state.
+ */
+export function AuthShell({ title, subtitle, icon, children, testId }: { title: string; subtitle?: string; icon: LucideIcon; children: ReactNode; testId: string }) {
   const { lang, t } = useCustomerT()
   const toggle = usePublicLang((s) => s.toggle)
-  const reduce = useReducedMotion()
+  const brand = useCustomerBrand()
   useDocumentLang(lang)
   usePageMeta(title)
   const Back = lang === 'ar' ? ArrowRight : ArrowLeft
   return (
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-gradient-to-br from-[#06142e] via-[#0b2350] to-[#0d3a7a] flex flex-col" data-testid={testId}>
-      <header className="flex items-center justify-between px-4 sm:px-8 py-4">
-        <Link to="/" className="flex items-center gap-2 text-white/90 hover:text-white text-sm font-semibold transition-colors">
-          <Back className="w-4 h-4" aria-hidden />
-          {t('back_home')}
-        </Link>
-        <button type="button" onClick={toggle} className="rounded-full border border-white/25 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 transition-colors" data-testid="auth-lang-toggle">
-          {t('lang_switch')}
-        </button>
-      </header>
-      <main className="flex-1 flex items-center justify-center px-4 pb-10">
-        <motion.div
-          initial={reduce ? false : { opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-md rounded-3xl bg-white shadow-[0_30px_80px_-20px_rgba(3,12,35,0.6)] p-6 sm:p-8"
-        >
-          <div className="flex flex-col items-center text-center mb-6">
-            <img src={shippecLogo} alt="شيب بيك SHIPPEC" width={132} height={60} className="h-14 w-auto object-contain" />
-            <h1 className="mt-4 text-2xl font-extrabold text-slate-900">{title}</h1>
-            {subtitle && <p className="mt-1.5 text-sm text-slate-500 leading-relaxed">{subtitle}</p>}
-          </div>
-          {children}
-        </motion.div>
-      </main>
-      <p className="pb-6 text-center text-xs text-white/50">{t('brand_tagline')}</p>
-    </div>
-  )
-}
-
-function Field({ label, id, error, hint, children }: { label: string; id: string; error?: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-semibold text-slate-700">{label}</label>
-      {children}
-      {error ? (
-        <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} id={`${id}-error`} className="text-xs font-semibold text-red-600" role="alert">{error}</motion.p>
-      ) : hint ? (
-        <p id={`${id}-hint`} className="text-xs text-slate-400">{hint}</p>
-      ) : null}
-    </div>
-  )
-}
-
-const inputCls = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-[15px] text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/15 aria-[invalid=true]:border-red-400'
-
-function PasswordInput({ id, value, onChange, autoComplete, invalid, describedBy }: { id: string; value: string; onChange: (v: string) => void; autoComplete: string; invalid?: boolean; describedBy?: string }) {
-  const { t } = useCustomerT()
-  const [show, setShow] = useState(false)
-  return (
-    <div className="relative">
-      <input
-        id={id}
-        type={show ? 'text' : 'password'}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete={autoComplete}
-        required
-        maxLength={128}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        className={`${inputCls} pe-11`}
-        dir="ltr"
-      />
-      <button
-        type="button"
-        onClick={() => setShow((s) => !s)}
-        className="absolute inset-y-0 end-0 flex items-center px-3 text-slate-400 hover:text-slate-600"
-        aria-label={show ? t('hide_password') : t('show_password')}
-      >
-        {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-      </button>
-    </div>
-  )
-}
-
-function SubmitButton({ busy, children, testId }: { busy: boolean; children: ReactNode; testId: string }) {
-  const { t } = useCustomerT()
-  return (
-    <motion.button
-      whileTap={busy ? undefined : { scale: 0.98 }}
-      type="submit"
-      disabled={busy}
-      data-testid={testId}
-      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1463ff] px-4 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-blue-600/25 transition hover:bg-[#0f55e0] disabled:cursor-wait disabled:opacity-70"
+    <AuthLayout
+      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      brand={brand}
+      testId={testId}
+      topBar={(
+        <>
+          <Link to="/" className={authTopBarItemCls} data-testid="auth-back-home">
+            <Back className="w-4 h-4" aria-hidden />
+            {t('back_home')}
+          </Link>
+          <button type="button" onClick={toggle} className={`${authTopBarItemCls} border border-white/25 lg:border-gray-200 dark:lg:border-slate-700`} data-testid="auth-lang-toggle" lang={lang === 'ar' ? 'en' : 'ar'}>
+            <Globe className="w-3.5 h-3.5" aria-hidden />
+            {t('lang_switch')}
+          </button>
+        </>
+      )}
     >
-      {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />}
-      {busy ? t('working') : children}
-    </motion.button>
+      <AuthFormHeader icon={icon} title={title} subtitle={subtitle} />
+      {children}
+    </AuthLayout>
   )
 }
 
 function FormError({ message }: { message: string | null }) {
   if (!message) return null
-  return (
-    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} role="alert" data-testid="customer-auth-error" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-red-700">
-      {message}
-    </motion.div>
-  )
+  return <AuthFeedback tone="error" testId="customer-auth-error">{message}</AuthFeedback>
 }
 
 /* ───────────────────── resend the confirmation link ───────────────────── */
@@ -181,15 +144,15 @@ function ResendVerification({ email }: { email: string }) {
         onClick={resend}
         disabled={busy || wait > 0 || !email.trim()}
         data-testid="customer-resend-verification"
-        className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-indigo-200 dark:border-indigo-800/50 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-bold text-indigo-700 dark:text-indigo-300 transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-950/40 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+        {busy ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> : <MailCheck className="h-4 w-4" aria-hidden />}
         {t('resend_verification')}
       </button>
       <div aria-live="polite" className="space-y-1">
-        {note && <p className="text-xs leading-relaxed text-slate-600" data-testid="customer-resend-note">{note}</p>}
-        {wait > 0 && <p className="text-xs text-slate-400">{t('resend_wait', { seconds: wait })}</p>}
-        {error && <p className="text-xs font-semibold text-red-700" role="alert">{error}</p>}
+        {note && <p className="text-xs font-medium leading-relaxed text-gray-600 dark:text-gray-300" data-testid="customer-resend-note">{note}</p>}
+        {wait > 0 && <p className="text-xs font-medium text-gray-400">{t('resend_wait', { seconds: wait })}</p>}
+        {error && <p className="text-xs font-semibold text-red-700 dark:text-red-400" role="alert">{error}</p>}
       </div>
     </div>
   )
@@ -230,30 +193,44 @@ export function CustomerLoginPage() {
   }
 
   return (
-    <AuthShell title={t('login_title')} subtitle={t('login_sub')} testId="customer-login-page">
+    <AuthShell icon={Lock} title={t('welcome_back')} subtitle={t('login_sub')} testId="customer-login-page">
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <FormError message={error} />
-        {unverified && (
-          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4" data-testid="customer-login-unverified">
-            <p className="text-sm leading-relaxed text-amber-900">{t('not_verified_hint')}</p>
-            <ResendVerification email={email} />
-          </div>
-        )}
-        <Field label={t('email')} id="cl-email">
-          <input id="cl-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required className={inputCls} dir="ltr" inputMode="email" />
-        </Field>
-        <Field label={t('password')} id="cl-password">
-          <PasswordInput id="cl-password" value={password} onChange={setPassword} autoComplete="current-password" />
-        </Field>
+        <AuthField label={t('email')} id="cl-email" icon={Mail}>
+          {(f) => (
+            <input id={f.id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required className={f.inputClass({ ltrText: true })} dir="ltr" inputMode="email" placeholder="email@example.com" disabled={busy} />
+          )}
+        </AuthField>
+        <AuthPasswordField
+          label={t('password')}
+          id="cl-password"
+          icon={Lock}
+          value={password}
+          onValueChange={setPassword}
+          autoComplete="current-password"
+          required
+          maxLength={128}
+          placeholder="••••••••"
+          disabled={busy}
+          showLabel={t('show_password')}
+          hideLabel={t('hide_password')}
+        />
         <div className="flex justify-end">
-          <Link to="/forgot-password" className="text-sm font-semibold text-blue-600 hover:text-blue-700">{t('forgot_link')}</Link>
+          <Link to="/forgot-password" className={`text-xs ${authLinkCls}`} data-testid="customer-forgot-link">{t('forgot_link')}</Link>
         </div>
-        <SubmitButton busy={busy} testId="customer-login-submit">{t('submit_login')}</SubmitButton>
-        <p className="text-center text-sm text-slate-500">
+        <AuthSubmitButton busy={busy} busyLabel={t('working')} icon={Lock} testId="customer-login-submit">{t('submit_login')}</AuthSubmitButton>
+        <AuthAltLine>
           {t('no_account')}{' '}
-          <Link to={`/register${params.get('next') ? `?next=${encodeURIComponent(next)}` : ''}`} className="font-bold text-blue-600 hover:text-blue-700">{t('create_one')}</Link>
-        </p>
+          <Link to={`/register${params.get('next') ? `?next=${encodeURIComponent(next)}` : ''}`} className={authLinkCls} data-testid="customer-register-link">{t('create_one')}</Link>
+        </AuthAltLine>
       </form>
+      <FormError message={error} />
+      {unverified && (
+        <AuthNotice icon={MailCheck} title={t('unverified_title')} testId="customer-login-unverified">
+          <p className="mb-3 font-medium">{t('not_verified_hint')}</p>
+          <ResendVerification email={email} />
+        </AuthNotice>
+      )}
+      <AuthFootnote>{t('login_terms')}</AuthFootnote>
     </AuthShell>
   )
 }
@@ -279,14 +256,13 @@ export function CustomerRegisterPage() {
   if (sentTo) {
     const loginHref = `/login${params.get('next') ? `?next=${encodeURIComponent(next)}` : ''}`
     return (
-      <AuthShell title={t('check_email_title')} testId="customer-register-page">
-        <div className="space-y-5 text-center" data-testid="customer-register-check-email" aria-live="polite">
-          <MailCheck className="mx-auto h-12 w-12 text-emerald-500" aria-hidden />
-          <p className="text-sm leading-relaxed text-slate-700">{t('check_email_body', { email: sentTo })}</p>
-          <p className="text-xs leading-relaxed text-slate-500">{t('check_email_spam')}</p>
+      <AuthShell icon={MailCheck} title={t('check_email_title')} testId="customer-register-page">
+        <AuthResult icon={MailCheck} tone="success" testId="customer-register-check-email">
+          <p className="text-sm font-medium leading-relaxed text-gray-700 dark:text-gray-300">{t('check_email_body', { email: sentTo })}</p>
+          <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{t('check_email_spam')}</p>
           <ResendVerification email={sentTo} />
-          <Link to={loginHref} className="inline-block font-bold text-blue-600 hover:text-blue-700">{t('go_login')}</Link>
-        </div>
+          <Link to={loginHref} className={`inline-block text-sm ${authLinkCls}`}>{t('go_login')}</Link>
+        </AuthResult>
       </AuthShell>
     )
   }
@@ -333,36 +309,71 @@ export function CustomerRegisterPage() {
   }
 
   const blur = (k: string) => () => setTouched((s) => ({ ...s, [k]: true }))
+  const enter = 'animate-in slide-in-from-top-2 duration-300'
 
   return (
-    <AuthShell title={t('register_title')} subtitle={t('register_sub')} testId="customer-register-page">
+    <AuthShell icon={User} title={t('register_title')} subtitle={t('register_sub')} testId="customer-register-page">
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <FormError message={error} />
-        <Field label={t('full_name')} id="cr-name" error={fieldError('full_name')}>
-          <input id="cr-name" value={form.full_name} onChange={(e) => set('full_name')(e.target.value)} onBlur={blur('full_name')} autoComplete="name" required maxLength={120} aria-invalid={!!fieldError('full_name') || undefined} className={inputCls} />
-        </Field>
-        <Field label={t('email')} id="cr-email" error={fieldError('email')}>
-          <input id="cr-email" type="email" value={form.email} onChange={(e) => set('email')(e.target.value)} onBlur={blur('email')} autoComplete="email" required inputMode="email" dir="ltr" aria-invalid={!!fieldError('email') || undefined} className={inputCls} />
-        </Field>
-        <Field label={t('phone_optional')} id="cr-phone" error={fieldError('phone')}>
-          <input id="cr-phone" type="tel" value={form.phone} onChange={(e) => set('phone')(e.target.value)} onBlur={blur('phone')} autoComplete="tel" inputMode="tel" dir="ltr" placeholder="+9665XXXXXXXX" aria-invalid={!!fieldError('phone') || undefined} className={inputCls} />
-        </Field>
-        <Field label={t('password')} id="cr-password" error={fieldError('password')} hint={t('password_rules')}>
-          <span onBlur={blur('password')}>
-            <PasswordInput id="cr-password" value={form.password} onChange={set('password')} autoComplete="new-password" invalid={!!fieldError('password')} describedBy="cr-password-hint" />
-          </span>
-        </Field>
-        <Field label={t('confirm_password')} id="cr-confirm" error={fieldError('confirm')}>
-          <span onBlur={blur('confirm')}>
-            <PasswordInput id="cr-confirm" value={form.confirm} onChange={set('confirm')} autoComplete="new-password" invalid={!!fieldError('confirm')} />
-          </span>
-        </Field>
-        <SubmitButton busy={busy} testId="customer-register-submit">{t('submit_register')}</SubmitButton>
-        <p className="text-center text-sm text-slate-500">
+        <AuthField label={t('full_name')} id="cr-name" icon={User} error={fieldError('full_name')} className={enter}>
+          {(f) => (
+            <input id={f.id} value={form.full_name} onChange={(e) => set('full_name')(e.target.value)} onBlur={blur('full_name')} autoComplete="name" required maxLength={120} placeholder={t('ph_name')} aria-invalid={f.invalid || undefined} aria-describedby={f.describedBy} className={f.inputClass()} disabled={busy} />
+          )}
+        </AuthField>
+        <AuthField label={t('email')} id="cr-email" icon={Mail} error={fieldError('email')} className={enter} style={{ animationDelay: '50ms' }}>
+          {(f) => (
+            <input id={f.id} type="email" value={form.email} onChange={(e) => set('email')(e.target.value)} onBlur={blur('email')} autoComplete="email" required inputMode="email" dir="ltr" placeholder="email@example.com" aria-invalid={f.invalid || undefined} aria-describedby={f.describedBy} className={f.inputClass({ ltrText: true })} disabled={busy} />
+          )}
+        </AuthField>
+        <AuthField label={t('phone_optional')} id="cr-phone" icon={Phone} error={fieldError('phone')} className={enter} style={{ animationDelay: '100ms' }}>
+          {(f) => (
+            <input id={f.id} type="tel" value={form.phone} onChange={(e) => set('phone')(e.target.value)} onBlur={blur('phone')} autoComplete="tel" inputMode="tel" dir="ltr" placeholder="+9665XXXXXXXX" aria-invalid={f.invalid || undefined} aria-describedby={f.describedBy} className={f.inputClass({ ltrText: true })} disabled={busy} />
+          )}
+        </AuthField>
+        <AuthPasswordField
+          label={t('password')}
+          id="cr-password"
+          icon={Lock}
+          value={form.password}
+          onValueChange={set('password')}
+          onBlur={blur('password')}
+          autoComplete="new-password"
+          required
+          maxLength={128}
+          placeholder="••••••••"
+          disabled={busy}
+          error={fieldError('password')}
+          hint={t('password_rules')}
+          showLabel={t('show_password')}
+          hideLabel={t('hide_password')}
+          fieldClassName={enter}
+          fieldStyle={{ animationDelay: '150ms' }}
+        />
+        <AuthPasswordField
+          label={t('confirm_password')}
+          id="cr-confirm"
+          icon={Lock}
+          value={form.confirm}
+          onValueChange={set('confirm')}
+          onBlur={blur('confirm')}
+          autoComplete="new-password"
+          required
+          maxLength={128}
+          placeholder="••••••••"
+          disabled={busy}
+          error={fieldError('confirm')}
+          showLabel={t('show_password')}
+          hideLabel={t('hide_password')}
+          fieldClassName={enter}
+          fieldStyle={{ animationDelay: '200ms' }}
+        />
+        <AuthSubmitButton busy={busy} busyLabel={t('working')} icon={ArrowRight} iconClassName={lang === 'ar' ? 'rotate-180' : undefined} testId="customer-register-submit">{t('submit_register')}</AuthSubmitButton>
+        <AuthAltLine>
           {t('have_account')}{' '}
-          <Link to="/login" className="font-bold text-blue-600 hover:text-blue-700">{t('sign_in_instead')}</Link>
-        </p>
+          <Link to="/login" className={authLinkCls} data-testid="customer-login-link">{t('sign_in_instead')}</Link>
+        </AuthAltLine>
       </form>
+      <FormError message={error} />
+      <AuthFootnote>{t('register_terms')}</AuthFootnote>
     </AuthShell>
   )
 }
@@ -393,22 +404,25 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthShell title={t('forgot_title')} subtitle={done ? undefined : t('forgot_sub')} testId="customer-forgot-page">
+    <AuthShell icon={KeyRound} title={t('forgot_title')} subtitle={done ? undefined : t('forgot_sub')} testId="customer-forgot-page">
       {done ? (
-        <div className="space-y-5 text-center" data-testid="forgot-done">
-          <MailCheck className={`mx-auto w-12 h-12 ${done.mail_configured ? 'text-emerald-500' : 'text-amber-500'}`} aria-hidden />
-          <p className="text-sm leading-relaxed text-slate-600">{done.mail_configured ? t('forgot_sent') : t('forgot_mail_unavailable')}</p>
-          <Link to="/login" className="inline-block font-bold text-blue-600 hover:text-blue-700">{t('go_login')}</Link>
-        </div>
+        <AuthResult icon={MailCheck} tone={done.mail_configured ? 'success' : 'warning'} testId="forgot-done">
+          <p className="text-sm font-medium leading-relaxed text-gray-600 dark:text-gray-300">{done.mail_configured ? t('forgot_sent') : t('forgot_mail_unavailable')}</p>
+          <Link to="/login" className={`inline-block text-sm ${authLinkCls}`}>{t('go_login')}</Link>
+        </AuthResult>
       ) : (
-        <form onSubmit={submit} className="space-y-4" noValidate>
+        <>
+          <form onSubmit={submit} className="space-y-4" noValidate>
+            <AuthField label={t('email')} id="cf-email" icon={Mail}>
+              {(f) => (
+                <input id={f.id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required dir="ltr" inputMode="email" placeholder="email@example.com" className={f.inputClass({ ltrText: true })} disabled={busy} />
+              )}
+            </AuthField>
+            <AuthSubmitButton busy={busy} busyLabel={t('working')} icon={Send} testId="customer-forgot-submit">{t('forgot_submit')}</AuthSubmitButton>
+            <AuthAltLine><Link to="/login" className={authLinkCls}>{t('go_login')}</Link></AuthAltLine>
+          </form>
           <FormError message={error} />
-          <Field label={t('email')} id="cf-email">
-            <input id="cf-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required dir="ltr" inputMode="email" className={inputCls} />
-          </Field>
-          <SubmitButton busy={busy} testId="customer-forgot-submit">{t('forgot_submit')}</SubmitButton>
-          <p className="text-center text-sm"><Link to="/login" className="font-bold text-blue-600 hover:text-blue-700">{t('go_login')}</Link></p>
-        </form>
+        </>
       )}
     </AuthShell>
   )
@@ -446,25 +460,49 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <AuthShell title={t('reset_title')} testId="customer-reset-page">
+    <AuthShell icon={KeyRound} title={t('reset_title')} testId="customer-reset-page">
       {done ? (
-        <div className="space-y-5 text-center" data-testid="reset-done">
-          <CheckCircle2 className="mx-auto w-12 h-12 text-emerald-500" aria-hidden />
-          <p className="text-sm text-slate-600">{t('reset_done')}</p>
-          <Link to="/login" className="inline-block font-bold text-blue-600 hover:text-blue-700">{t('go_login')}</Link>
-        </div>
+        <AuthResult icon={CheckCircle2} tone="success" testId="reset-done">
+          <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{t('reset_done')}</p>
+          <Link to="/login" className={`inline-block text-sm ${authLinkCls}`}>{t('go_login')}</Link>
+        </AuthResult>
       ) : (
-        <form onSubmit={submit} className="space-y-4" noValidate>
+        <>
+          <form onSubmit={submit} className="space-y-4" noValidate>
+            <AuthPasswordField
+              label={t('new_password')}
+              id="rp-password"
+              icon={Lock}
+              value={password}
+              onValueChange={setPassword}
+              autoComplete="new-password"
+              required
+              maxLength={128}
+              placeholder="••••••••"
+              disabled={busy}
+              hint={t('password_rules')}
+              showLabel={t('show_password')}
+              hideLabel={t('hide_password')}
+            />
+            <AuthPasswordField
+              label={t('confirm_password')}
+              id="rp-confirm"
+              icon={Lock}
+              value={confirm}
+              onValueChange={setConfirm}
+              autoComplete="new-password"
+              required
+              maxLength={128}
+              placeholder="••••••••"
+              disabled={busy}
+              showLabel={t('show_password')}
+              hideLabel={t('hide_password')}
+            />
+            <AuthSubmitButton busy={busy} busyLabel={t('working')} icon={KeyRound} testId="customer-reset-submit">{t('reset_submit')}</AuthSubmitButton>
+            {!tokenParam && <AuthAltLine><Link to="/forgot-password" className={authLinkCls}>{t('forgot_title')}</Link></AuthAltLine>}
+          </form>
           <FormError message={error} />
-          <Field label={t('new_password')} id="rp-password" hint={t('password_rules')}>
-            <PasswordInput id="rp-password" value={password} onChange={setPassword} autoComplete="new-password" describedBy="rp-password-hint" />
-          </Field>
-          <Field label={t('confirm_password')} id="rp-confirm">
-            <PasswordInput id="rp-confirm" value={confirm} onChange={setConfirm} autoComplete="new-password" />
-          </Field>
-          <SubmitButton busy={busy} testId="customer-reset-submit">{t('reset_submit')}</SubmitButton>
-          {!tokenParam && <p className="text-center text-sm"><Link to="/forgot-password" className="font-bold text-blue-600">{t('forgot_title')}</Link></p>}
-        </form>
+        </>
       )}
     </AuthShell>
   )
@@ -495,16 +533,18 @@ export function VerifyEmailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenParam])
 
+  const icon = state === 'working' ? Loader2 : state === 'ok' ? CheckCircle2 : XCircle
+  const tone = state === 'working' ? 'working' : state === 'ok' ? 'success' : 'error'
   return (
-    <AuthShell title={t('verify_title')} testId="customer-verify-page">
-      <div className="space-y-5 text-center" aria-live="polite">
-        {state === 'working' && (<><Loader2 className="mx-auto w-10 h-10 animate-spin text-blue-500" aria-hidden /><p className="text-sm text-slate-600">{t('verifying')}</p></>)}
-        {state === 'ok' && (<><CheckCircle2 className="mx-auto w-12 h-12 text-emerald-500" aria-hidden /><p className="text-sm text-slate-600" data-testid="verify-ok">{t('verified')}</p></>)}
-        {state === 'error' && (<><XCircle className="mx-auto w-12 h-12 text-red-500" aria-hidden /><p className="text-sm font-semibold text-red-700" data-testid="verify-error">{error}</p></>)}
+    <AuthShell icon={MailCheck} title={t('verify_title')} testId="customer-verify-page">
+      <AuthResult icon={icon} tone={tone}>
+        {state === 'working' && <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{t('verifying')}</p>}
+        {state === 'ok' && <p className="text-sm font-medium text-gray-600 dark:text-gray-300" data-testid="verify-ok">{t('verified')}</p>}
+        {state === 'error' && <p className="text-sm font-semibold text-red-700 dark:text-red-400" data-testid="verify-error">{error}</p>}
         {state !== 'working' && (
-          <Link to={signedIn ? '/account' : '/login'} className="inline-block font-bold text-blue-600 hover:text-blue-700">{signedIn ? t('go_account') : t('go_login')}</Link>
+          <Link to={signedIn ? '/account' : '/login'} className={`inline-block text-sm ${authLinkCls}`}>{signedIn ? t('go_account') : t('go_login')}</Link>
         )}
-      </div>
+      </AuthResult>
     </AuthShell>
   )
 }
