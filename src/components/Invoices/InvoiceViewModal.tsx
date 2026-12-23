@@ -843,7 +843,7 @@ export function InvoiceViewModal({ open, invoice, onClose, onEdit, onAddItem, on
           {!displayInv.isDraft && canDownloadCustomsPdf(user) && (
             <CustomsPdfButton
               invoiceId={displayInv.id}
-              revision={`${displayInv.awb ?? ''}|${displayInv.sender ?? ''}|${displayInv.sender_address ?? ''}|${displayInv.date ?? ''}`}
+              revision={`${displayInv.awb ?? ''}|${displayInv.sender ?? ''}|${displayInv.sender_phone ?? ''}|${displayInv.sender_address ?? ''}|${displayInv.date ?? ''}|${displayInv.details ?? ''}|${displayInv.notes ?? ''}`}
             />
           )}
           

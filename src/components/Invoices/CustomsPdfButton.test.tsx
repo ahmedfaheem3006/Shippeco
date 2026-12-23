@@ -107,6 +107,90 @@ describe('CustomsPdfButton («تنزيل PDF الجمارك»)', () => {
   })
 })
 
+const SENDER_MISSING_MSG = {
+  code: 'SENDER_MISSING' as const,
+  ar: 'اسم المرسل غير موجود في بيانات الفاتورة أو الشحنة — أضفه من «تعديل» ← «بيانات المرسل (Shipper)» ← «الاسم».',
+  en: 'The sender name is missing — add it via Edit → Shipper details → Name.',
+}
+
+describe('CustomsPdfButton — sender name resolved by the Backend', () => {
+  it('a sender found only in the invoice notes (historical invoice) enables the button with no missing-sender message', async () => {
+    m.getCustomsInfo.mockResolvedValue({ ...base, senderName: 'Synthetic Sender', senderSource: 'invoice_notes' })
+    m.downloadCustomsPdf.mockResolvedValue({ blob: new Blob(['%PDF'], { type: 'application/pdf' }), filename: 'C.C 0012345678.pdf' })
+    render(<CustomsPdfButton invoiceId={4273} />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).not.toBeDisabled())
+    expect(btn).not.toHaveAttribute('aria-disabled')
+    expect(screen.queryByTestId('invoice-view-customs-pdf-reason')).toBeNull()
+    expect(screen.queryByText(/اسم المرسل غير موجود/)).toBeNull()
+    fireEvent.click(btn)
+    await waitFor(() => expect(m.downloadBlob).toHaveBeenCalledWith('C.C 0012345678.pdf', expect.any(Blob)))
+  })
+
+  it('a genuinely missing sender is still shown (Arabic text, English in the tooltip) and never downloads', async () => {
+    m.getCustomsInfo.mockResolvedValue({
+      ...base, eligible: false, senderName: null, senderSource: null, problems: ['SENDER_MISSING'], messages: [SENDER_MISSING_MSG],
+    })
+    render(<CustomsPdfButton invoiceId={12} />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByTestId('invoice-view-customs-pdf-reason')).toHaveTextContent('بيانات المرسل (Shipper)')
+    expect(btn).toHaveAttribute('title', expect.stringContaining('Edit → Shipper details → Name'))
+    fireEvent.click(btn)
+    expect(m.downloadCustomsPdf).not.toHaveBeenCalled()
+  })
+
+  it('conflicting sender names in the notes are listed instead of guessed', async () => {
+    m.getCustomsInfo.mockResolvedValue({
+      ...base, eligible: false, senderName: null, senderSource: null, senderCandidates: ['Sender One', 'Sender Two'],
+      problems: ['SENDER_CONFLICT'],
+      messages: [{ code: 'SENDER_CONFLICT', ar: 'ملاحظات الفاتورة تحتوي على أكثر من اسم مرسل: Sender One، Sender Two', en: 'More than one sender: Sender One, Sender Two' }],
+    })
+    render(<CustomsPdfButton invoiceId={13} />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByTestId('invoice-view-customs-pdf-reason')).toHaveTextContent('Sender One، Sender Two')
+  })
+
+  it('after the sender is saved (new revision) the button becomes available without a page refresh', async () => {
+    m.getCustomsInfo.mockResolvedValueOnce({
+      ...base, eligible: false, senderName: null, senderSource: null, problems: ['SENDER_MISSING'], messages: [SENDER_MISSING_MSG],
+    })
+    const { rerender } = render(<CustomsPdfButton invoiceId={14} revision="no-sender" />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).toHaveAttribute('aria-disabled', 'true'))
+
+    m.getCustomsInfo.mockResolvedValueOnce({ ...base, senderName: 'Synthetic Sender', senderSource: 'invoice' })
+    rerender(<CustomsPdfButton invoiceId={14} revision="sender-saved" />)
+    await waitFor(() => expect(screen.getByTestId('invoice-view-customs-pdf-button')).not.toHaveAttribute('aria-disabled'))
+    expect(screen.queryByTestId('invoice-view-customs-pdf-reason')).toBeNull()
+    expect(m.getCustomsInfo).toHaveBeenCalledTimes(2)
+  })
+
+  it('an unverified origin is a reminder only: the download stays available', async () => {
+    m.getCustomsInfo.mockResolvedValue({
+      ...base, origin: 'unknown', senderSource: 'invoice_notes',
+      noticeMessages: [{ code: 'ORIGIN_UNVERIFIED', ar: 'لا يوجد عنوان للمرسل — تأكد أن الشحنة مُصدّرة من إيطاليا.', en: 'No sender address — make sure the shipment is exported from Italy.' }],
+    })
+    render(<CustomsPdfButton invoiceId={15} />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).not.toBeDisabled())
+    expect(btn).not.toHaveAttribute('aria-disabled')
+    const notice = screen.getByTestId('invoice-view-customs-pdf-notice')
+    expect(notice).toHaveTextContent('تأكد أن الشحنة مُصدّرة من إيطاليا')
+    expect(notice).toHaveAttribute('title', expect.stringContaining('exported from Italy'))
+  })
+
+  it('a failed eligibility check keeps the button usable (the server decides on click)', async () => {
+    m.getCustomsInfo.mockRejectedValue(new Error('network'))
+    m.downloadCustomsPdf.mockResolvedValue({ blob: new Blob(['%PDF'], { type: 'application/pdf' }), filename: 'C.C 1.pdf' })
+    render(<CustomsPdfButton invoiceId={16} />)
+    const btn = await screen.findByTestId('invoice-view-customs-pdf-button')
+    await waitFor(() => expect(btn).not.toBeDisabled())
+    expect(btn).toHaveAttribute('title', expect.stringContaining('Could not check'))
+  })
+})
+
 describe('canDownloadCustomsPdf', () => {
   it('staff roles except viewer by default; follows per-user permissions', async () => {
     const { canDownloadCustomsPdf } = await import('../../services/customsDeclarationService')

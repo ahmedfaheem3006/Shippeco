@@ -56,4 +56,22 @@ describe('InvoiceViewModal — «تنزيل PDF الجمارك»', () => {
     expect(screen.queryByTestId('invoice-view-customs-pdf')).toBeNull()
     expect(s.getCustomsInfo).not.toHaveBeenCalled()
   })
+
+  it('re-checks eligibility after the sender name is edited and saved (no page refresh)', async () => {
+    const view = open()
+    await waitFor(() => expect(s.getCustomsInfo).toHaveBeenCalledTimes(1))
+    view.rerender(
+      <InvoiceViewModal open invoice={{ ...inv, sender: 'Edited Sender' } as Invoice} onClose={() => {}} onEdit={() => {}} onAddItem={() => {}} onCollect={() => {}} onDelete={() => {}} onRefresh={() => {}} />
+    )
+    await waitFor(() => expect(s.getCustomsInfo).toHaveBeenCalledTimes(2))
+  })
+
+  it('re-checks eligibility when the notes holding a legacy «المرسل (SHIPPER)» block change', async () => {
+    const view = open()
+    await waitFor(() => expect(s.getCustomsInfo).toHaveBeenCalledTimes(1))
+    view.rerender(
+      <InvoiceViewModal open invoice={{ ...inv, details: 'المرسل (SHIPPER)\nالاسم: Synthetic Sender' } as Invoice} onClose={() => {}} onEdit={() => {}} onAddItem={() => {}} onCollect={() => {}} onDelete={() => {}} onRefresh={() => {}} />
+    )
+    await waitFor(() => expect(s.getCustomsInfo).toHaveBeenCalledTimes(2))
+  })
 })

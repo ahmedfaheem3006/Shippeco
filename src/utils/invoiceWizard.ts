@@ -129,7 +129,10 @@ export function toInvoiceFromDraft(
       ['الدولة', draft.receiverCountry.trim()],
     ])
 
-  const details = `${draft.details || ''}${extraDetails}`.trim() || undefined
+  // Re-saving unchanged shipper / receiver data must not append the same blocks again.
+  const base = draft.details || ''
+  const alreadyThere = extraDetails && base.trimEnd().endsWith(extraDetails.trim())
+  const details = `${base}${alreadyThere ? '' : extraDetails}`.trim() || undefined
 
   return {
     id,
@@ -169,6 +172,23 @@ export function toInvoiceFromDraft(
   }
 }
 
+/**
+ * The saved shipper of an invoice for the edit form (invoices.sender / sender_phone /
+ * sender_address). «Shipper = Client» only when the saved shipper IS the client;
+ * an invoice without a saved shipper opens with empty fields — never defaulted to
+ * the client, so a later save cannot overwrite the real shipper kept in the notes.
+ */
+function shipperFromInvoice(inv: Invoice): Pick<InvoiceDraftInput, 'shipperSameAsClient' | 'shipperName' | 'shipperPhone' | 'shipperAddress'> {
+  const name = (inv.shipperName ?? inv.sender ?? '').trim()
+  const phone = (inv.shipperPhone ?? inv.sender_phone ?? '').trim()
+  const address = (inv.shipperAddress ?? inv.sender_address ?? '').trim()
+  const client = (inv.client ?? '').trim()
+  const sameAsClient = !!name && name === client && (!phone || phone === (inv.phone ?? '').trim()) && !address
+  return sameAsClient
+    ? { shipperSameAsClient: true, shipperName: '', shipperPhone: '', shipperAddress: '' }
+    : { shipperSameAsClient: false, shipperName: name, shipperPhone: phone, shipperAddress: address }
+}
+
 export function toDraftFromInvoice(inv: Invoice): InvoiceDraftInput {
   return {
     client: inv.client ?? '',
@@ -196,10 +216,7 @@ export function toDraftFromInvoice(inv: Invoice): InvoiceDraftInput {
     payment: inv.payment_method ?? inv.payment ?? '',
     codeType: inv.codeType ?? 'barcode',
     details: inv.details ?? '',
-    shipperSameAsClient: Boolean(!inv.shipperName && !inv.shipperPhone),
-    shipperName: inv.shipperName ?? '',
-    shipperPhone: inv.shipperPhone ?? '',
-    shipperAddress: inv.shipperAddress ?? '',
+    ...shipperFromInvoice(inv),
     receiverName: inv.receiverName ?? '',
     receiverPhone: inv.receiverPhone ?? '',
     receiverAddress: inv.receiverAddress ?? '',

@@ -14,11 +14,14 @@ export type CustomsProblem =
   | 'AWB_SELECTION_REQUIRED'
   | 'AWB_NOT_ON_INVOICE'
   | 'SENDER_MISSING'
+  | 'SENDER_CONFLICT'
   | 'SENDER_UNSUPPORTED_SCRIPT'
   | 'INVOICE_DATE_MISSING'
   | 'NOT_ITALIAN_SHIPMENT'
 
 export interface CustomsMessage { code: CustomsProblem; ar: string; en: string }
+/** Non-blocking reminder (the download stays available). */
+export interface CustomsNotice { code: 'ORIGIN_UNVERIFIED'; ar: string; en: string }
 
 export interface CustomsInfo {
   invoiceId: number
@@ -28,7 +31,10 @@ export interface CustomsInfo {
   awbs: string[]
   awb: string | null
   senderName: string | null
-  senderSource: 'dhl_shipment' | 'invoice' | null
+  /** Resolved by the Backend (the same resolver as the PDF): invoice field → notes SHIPPER block → DHL shipment → Shipper = Client. */
+  senderSource: 'invoice' | 'invoice_notes' | 'dhl_shipment' | 'shipper_same_as_client' | null
+  senderCandidates?: string[]
+  noticeMessages?: CustomsNotice[]
   invoiceDate: string | null
   origin: 'IT' | 'other' | 'unknown'
   filename: string | null

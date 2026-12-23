@@ -300,6 +300,11 @@ export const invoiceService = {
 // MAPPERS
 // ══════════════════════════════════════════════
 
+function partyValue(v: unknown): string | undefined {
+  const t = typeof v === 'string' ? v.trim() : ''
+  return t || undefined
+}
+
 function mapToRailway(inv: Partial<Invoice>): any {
   const i = inv as any;
   return {
@@ -325,6 +330,11 @@ function mapToRailway(inv: Partial<Invoice>): any {
       : undefined,
     notes: i.notes,
     details: i.details,
+    // «بيانات المرسل (Shipper)» as structured fields (the customs declaration reads
+    // them). Sent only when the form has a value: undefined = leave as saved.
+    sender: partyValue(i.shipperName) ?? partyValue(i.sender),
+    sender_phone: partyValue(i.shipperPhone) ?? partyValue(i.sender_phone),
+    sender_address: partyValue(i.shipperAddress) ?? partyValue(i.sender_address),
     shipping_type: i.shippingType || i.shipping_type,
     dimensions: i.dimensions,
     weight: i.weight,
