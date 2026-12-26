@@ -120,6 +120,20 @@ export function LandingAnalytics({ lang }: { lang: string }) {
     const onClick = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return
       const link = event.target.closest<HTMLAnchorElement>('a[href]')
+      if (link && event.button === 0 && isMarketingLocation(window.location)) {
+        const w = window as AnalyticsWindow
+        if (readChoice() === 'accepted' && !w[DISABLE_KEY]) {
+          try {
+            const url = new URL(link.href, window.location.href)
+            const name = url.protocol === 'tel:' ? 'phone_click' :
+              url.protocol === 'https:' && ['wa.me', 'api.whatsapp.com', 'web.whatsapp.com'].includes(url.hostname)
+                ? 'whatsapp_click' : null
+            if (name) w.gtag?.('event', name, { send_to: ID, page_location: PAGE_LOCATION, page_title: PAGE_TITLE })
+          } catch {
+            // Analytics must never interrupt navigation.
+          }
+        }
+      }
       if (!link || link.target === '_blank' || link.hasAttribute('download') ||
           event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
       try {
