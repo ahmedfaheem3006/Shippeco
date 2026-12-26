@@ -6,6 +6,7 @@ import { useLanding } from '../../../content/landingI18n'
 import { countryLabel, useJourney } from '../../../content/journeyI18n'
 import { newClientRequestId, submitQuoteRequest, QuoteRequestError } from '../../../services/quoteRequestService'
 import { AutoHeight, DURATION, stageMotion, useMotionTransition } from '../motion'
+import { trackPublicRequest } from '../publicAnalytics'
 import { onServiceRequested } from './journeyBus'
 import { initialJourneyState, parseDecimal, type JourneyState, type PartyState, type Stage } from './journeyState'
 import { COUNTRIES } from '../../../utils/countries'
@@ -132,6 +133,7 @@ export function LandingShippingJourney() {
       await submitQuoteRequest({ ...payload, website: honeypot })
       // Success is only shown once the server has confirmed the save.
       setSubmit({ status: 'success', kind })
+      trackPublicRequest(kind)
       clientRequestId.current = ''
     } catch (err) {
       const fieldErrors: Record<string, string> = {}
