@@ -74,9 +74,9 @@ const ROUTES = [
     outFile: path.join(DIST, 'index.html'),
     entry: path.join(ROOT, 'src/pages/PublicHomePage.tsx'),
     exportName: 'PublicHomePage',
-    title: 'شيب بيك | شحن دولي من وإلى السعودية بأسعار الشركات',
+    title: 'شيب بيك | شحن دولي من وإلى السعودية بأسعار تنافسية',
     description:
-      'اشحن الطرود والمستندات من وإلى السعودية عبر DHL Express بأسعار الشركات مع شيب بيك في الدمام. اطلب سعر شحنتك دون حساب تجاري وتابعها حتى التسليم.',
+      'اشحن طرودك ومستنداتك من وإلى السعودية عبر DHL Express بأسعار تنافسية مع شيب بيك. اطلب سعر شحنتك بسهولة وتابعها حتى التسليم.',
     robots: 'index, follow',
   },
   {

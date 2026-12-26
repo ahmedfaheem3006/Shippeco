@@ -56,7 +56,7 @@ const SHIPPING_SERVICE_JSON_LD = {
   '@id': `${PUBLIC_SITE_ORIGIN}/#shipping-service`,
   name: 'خدمة الشحن من وإلى السعودية',
   serviceType: 'الشحن الدولي والمحلي',
-  description: 'شحن الطرود والمستندات عبر DHL Express بأسعار الشركات للأفراد والمتاجر والشركات، مع مراجعة تفاصيل الشحنة وطلب عرض السعر.',
+  description: 'شحن الطرود والمستندات من وإلى السعودية عبر DHL Express بأسعار تنافسية، مع مراجعة تفاصيل الشحنة وطلب عرض السعر.',
   provider: { '@id': `${PUBLIC_SITE_ORIGIN}/#organization` },
   areaServed: { '@type': 'Country', name: 'Saudi Arabia' },
   url: `${PUBLIC_SITE_ORIGIN}/`,
