@@ -69,6 +69,7 @@ function startAnalytics(sendPageView: boolean) {
     if (!w.gtag) {
       w.gtag = function () {
         // Keep the documented Google tag queue format.
+        // eslint-disable-next-line prefer-rest-params -- gtag's documented queue uses Arguments objects.
         layer.push(arguments)
       }
     }
