@@ -81,11 +81,11 @@ const AR: LandingCopy = {
   hero: {
     badge: 'شحن سريع وموثوق • DHL Express',
     titleLine1: 'شحن دولي من وإلى السعودية',
-    titleLine2: 'بأسعار الشركات',
-    description: 'اشحن طرودك ومستنداتك عبر DHL Express بأسعار الشركات مع شيب بيك، دون الحاجة إلى حساب تجاري. اطلب سعر شحنتك وتابعها مع فريقنا حتى التسليم.',
+    titleLine2: 'بأسعار تنافسية',
+    description: 'اشحن طرودك ومستنداتك عبر DHL Express بأسعار تنافسية مع شيب بيك. اطلب سعر شحنتك بسهولة وتابعها مع فريقنا حتى التسليم.',
     primaryCta: 'احسب سعر شحنتك',
     secondaryCta: 'كلّمنا على واتساب',
-    trust: [`شركة سعودية مسجلة · س.ت. ${COMPANY.commercialRegister}`, 'مكتبنا في الدمام', 'بدون حساب تجاري'],
+    trust: [`شركة سعودية مسجلة · س.ت. ${COMPANY.commercialRegister}`, 'مكتبنا في الدمام', 'دعم ومتابعة الشحنة'],
     imageAlt: 'شاحنة شيب بيك وصناديق شحن تحمل شعار شيب بيك أمام مستودع وطائرة شحن',
   },
   fab: {
@@ -105,7 +105,7 @@ const AR: LandingCopy = {
     presetToSa: 'إلى السعودية',
     sideTitle: 'اطلب سعر شحنتك بسهولة',
     sideBody: 'بدون حساب وبدون عنوان كامل. أرسل تفاصيل شحنتك، ويراجعها فريقنا ويتواصل معك بالسعر. نطلب العنوان الكامل فقط عندما تقرر الشحن.',
-    sidePoints: ['أسعار DHL Express التجارية', 'فريقنا يراجع طلبك ويتواصل معك', 'تتبع الشحنة حتى التسليم'],
+    sidePoints: ['الشحن عبر DHL Express', 'فريقنا يراجع طلبك ويتواصل معك', 'تتبع الشحنة حتى التسليم'],
     regionLabel: 'حاسبة سعر الشحن',
   },
   tracking: {
@@ -169,11 +169,11 @@ const EN: LandingCopy = {
   hero: {
     badge: 'Fast & reliable shipping • DHL Express',
     titleLine1: 'Ship to and from Saudi Arabia',
-    titleLine2: 'at business rates',
-    description: 'Ship parcels and documents through DHL Express at business rates with SHIPPEC — no business account needed. Request your shipping quote and track your shipment with our team until delivery.',
+    titleLine2: 'at competitive rates',
+    description: 'Ship parcels and documents through DHL Express at competitive rates with SHIPPEC. Request your quote and track your shipment with our team until delivery.',
     primaryCta: 'Calculate your shipping price',
     secondaryCta: 'Chat with us on WhatsApp',
-    trust: [`Registered Saudi company · CR ${COMPANY.commercialRegister}`, 'Our office is in Dammam', 'No business account needed'],
+    trust: [`Registered Saudi company · CR ${COMPANY.commercialRegister}`, 'Our office is in Dammam', 'Shipment support and tracking'],
     imageAlt: 'A SHIPPEC van and SHIPPEC-branded boxes in front of a warehouse and a cargo plane',
   },
   fab: {
@@ -193,7 +193,7 @@ const EN: LandingCopy = {
     presetToSa: 'To Saudi Arabia',
     sideTitle: 'Request your shipping quote',
     sideBody: 'No account and no full address needed. Send your shipment details, and our team reviews them and contacts you with the price. We only ask for the full address when you decide to ship.',
-    sidePoints: ['DHL Express business rates', 'Our team reviews your request and contacts you', 'Tracking until delivery'],
+    sidePoints: ['Shipping via DHL Express', 'Our team reviews your request and contacts you', 'Tracking until delivery'],
     regionLabel: 'Shipping price calculator',
   },
   tracking: {
@@ -228,7 +228,7 @@ const EN: LandingCopy = {
   serviceRequest: 'Request this service',
   about: {
     title: 'About SHIPPEC',
-    paragraph: 'SHIPPEC is a Saudi logistics company based in Dammam, focused on domestic and international shipping for individuals, stores and businesses. SHIPPEC helps you ship parcels and documents using DHL Express business rates, from reviewing your shipment details to tracking and support.',
+    paragraph: 'SHIPPEC is a Saudi logistics company based in Dammam, focused on domestic and international shipping for individuals, stores and businesses. SHIPPEC helps you ship parcels and documents through DHL Express, from reviewing your shipment details to tracking and support.',
   },
   howTitle: 'Three steps to start your request',
   howStep: (n) => `Step ${n}`,
