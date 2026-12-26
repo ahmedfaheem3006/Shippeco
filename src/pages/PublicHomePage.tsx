@@ -79,18 +79,15 @@ export function PublicHomePage() {
     <div dir={copy.dir} lang={copy.lang} className="min-h-screen overflow-x-clip bg-white text-gray-900 font-cairo">
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: JSON.stringify(ORG_JSON_LD) }}
       />
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: JSON.stringify(WEBSITE_JSON_LD) }}
       />
 
       <script
         type="application/ld+json"
-        // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: JSON.stringify(SHIPPING_SERVICE_JSON_LD) }}
       />
 
