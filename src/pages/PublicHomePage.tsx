@@ -22,6 +22,7 @@ import { LandingFAQ } from '../components/Landing/FAQSection'
 import { LandingFinalCtaFooter } from '../components/Landing/FinalCtaFooter'
 import { useScrollReveal } from '../components/Landing/useScrollReveal'
 import { LandingTrackingSection } from '../components/Landing/TrackingSection'
+import { LandingAnalytics } from '../components/Landing/LandingAnalytics'
 import { LandingFloatingContact } from '../components/Landing/FloatingContact'
 import { useLanding } from '../content/landingI18n'
 import { useDocumentLang } from '../i18n/publicLang'
@@ -88,6 +89,7 @@ export function PublicHomePage() {
         <LandingFAQ />
       </main>
       <LandingFinalCtaFooter />
+      <LandingAnalytics lang={copy.lang} />
       <LandingFloatingContact />
     </div>
   )
