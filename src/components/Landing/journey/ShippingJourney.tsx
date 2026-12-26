@@ -177,6 +177,7 @@ export function LandingShippingJourney() {
       dir={copy.dir}
       data-testid="landing-calculator"
     >
+      <h2 className="sr-only">{copy.calc.regionLabel}</h2>
       <LazyMotion features={loadMotionFeatures} strict>
         <div className="mx-auto grid max-w-6xl items-start gap-5 lg:grid-cols-[minmax(0,1fr)_330px]" data-fab-avoid>
         <div className="shp-rise rounded-[28px] border border-white/60 bg-white p-4 shadow-[0_30px_80px_-24px_rgba(6,20,46,0.45)] sm:p-6 md:p-8">

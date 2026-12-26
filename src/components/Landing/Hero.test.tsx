@@ -14,7 +14,7 @@ describe('landing hero + navbar', () => {
   it('Arabic hero copy, real contact data, and an LCP image that is never lazy-loaded', () => {
     render(<LandingHero />)
     expect(screen.getByText('شحن سريع وموثوق • DHL Express')).toBeTruthy()
-    expect(screen.getByText('اشحن من السعودية وإليها')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('شحن دولي من وإلى السعودية')
     expect(screen.getByText('بأسعار الشركات')).toBeTruthy()
     expect(screen.getByText(`شركة سعودية مسجلة · س.ت. ${COMPANY.commercialRegister}`)).toBeTruthy()
     expect(screen.getByTestId('hero-whatsapp-cta').getAttribute('href')).toBe(CONTACT.whatsappLink)
@@ -29,7 +29,7 @@ describe('landing hero + navbar', () => {
   it('switches to English without a reload', async () => {
     render(<><LandingHeader /><LandingHero /></>)
     fireEvent.click(screen.getByTestId('landing-lang-toggle'))
-    expect(await screen.findByText('Ship from and to Saudi Arabia')).toBeTruthy()
+    expect(await screen.findByText('Ship to and from Saudi Arabia')).toBeTruthy()
     expect(screen.getByText('at business rates')).toBeTruthy()
     expect(screen.getByText('Shipping price')).toBeTruthy()
     expect(localStorage.getItem('shippec_lang')).toBe('en')
