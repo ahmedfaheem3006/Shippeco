@@ -74,9 +74,9 @@ const ROUTES = [
     outFile: path.join(DIST, 'index.html'),
     entry: path.join(ROOT, 'src/pages/PublicHomePage.tsx'),
     exportName: 'PublicHomePage',
-    title: 'شيب بيك للخدمات اللوجستية | شحن محلي ودولي وتغليف وتخزين',
+    title: 'شيب بيك | شحن دولي من وإلى السعودية بأسعار الشركات',
     description:
-      'شيب بيك (SHIPPEC): حلول الشحن المحلي والدولي، والتغليف والتخزين والتوزيع والتخليص الجمركي للأفراد والشركات. ابدأ شحنتك أو اطلب تواصل فريقنا.',
+      'اشحن الطرود والمستندات من وإلى السعودية عبر DHL Express بأسعار الشركات مع شيب بيك في الدمام. اطلب سعر شحنتك دون حساب تجاري وتابعها حتى التسليم.',
     robots: 'index, follow',
   },
   {
@@ -199,7 +199,7 @@ function buildHtmlForRoute(templateHtml, route, markup) {
     `<link rel="canonical" href="${canonicalUrl}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="شيب بيك" />`,
-    `<meta property="og:locale" content="ar_EG" />`,
+    `<meta property="og:locale" content="ar_SA" />`,
     `<meta property="og:title" content="${escapeHtml(route.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(route.description)}" />`,
     `<meta property="og:url" content="${canonicalUrl}" />`,

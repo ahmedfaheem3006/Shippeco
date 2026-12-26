@@ -33,6 +33,7 @@ import { PUBLIC_SITE_ORIGIN } from '../config/publicSite'
 const ORG_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
+  '@id': `${PUBLIC_SITE_ORIGIN}/#organization`,
   name: COMPANY.nameEn,
   alternateName: COMPANY.nameAr,
   url: PUBLIC_SITE_ORIGIN,
@@ -47,6 +48,18 @@ const ORG_JSON_LD = {
     addressCountry: 'SA',
   },
   sameAs: SOCIAL_LINKS.map((s) => s.href),
+}
+
+const SHIPPING_SERVICE_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  '@id': `${PUBLIC_SITE_ORIGIN}/#shipping-service`,
+  name: 'خدمة الشحن من وإلى السعودية',
+  serviceType: 'الشحن الدولي والمحلي',
+  description: 'شحن الطرود والمستندات عبر DHL Express بأسعار الشركات للأفراد والمتاجر والشركات، مع مراجعة تفاصيل الشحنة وطلب عرض السعر.',
+  provider: { '@id': `${PUBLIC_SITE_ORIGIN}/#organization` },
+  areaServed: { '@type': 'Country', name: 'Saudi Arabia' },
+  url: `${PUBLIC_SITE_ORIGIN}/`,
 }
 
 const WEBSITE_JSON_LD = {
@@ -73,6 +86,12 @@ export function PublicHomePage() {
         type="application/ld+json"
         // eslint-disable-next-line react/no-danger
         dangerouslySetInnerHTML={{ __html: JSON.stringify(WEBSITE_JSON_LD) }}
+      />
+
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SHIPPING_SERVICE_JSON_LD) }}
       />
 
       <LandingHeader />
