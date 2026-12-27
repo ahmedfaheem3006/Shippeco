@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LazyMotion, m, AnimatePresence } from 'framer-motion'
-import { Check, CheckCircle2, ClipboardList, Loader2, MessageCircle, Pencil, ShieldCheck, X } from 'lucide-react'
+import { Check, CheckCircle2, ClipboardList, Loader2, Pencil, ShieldCheck, X } from 'lucide-react'
+import { WhatsAppIcon } from '../WhatsAppIcon'
 import { CONTACT } from '../../../content/landingPageContent'
 import { useLanding } from '../../../content/landingI18n'
 import { countryLabel, useJourney } from '../../../content/journeyI18n'
@@ -380,9 +381,10 @@ export function LandingShippingJourney() {
             href={CONTACT.whatsappLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="shp-btn mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-gray-200 px-4 py-3 text-sm font-bold text-gray-700 hover:border-[#25D366] hover:text-[#128C7E]"
+            className="shp-btn shp-wa mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold text-white"
+            data-testid="side-whatsapp-cta"
           >
-            <MessageCircle size={17} aria-hidden="true" />
+            <WhatsAppIcon size={18} className="shp-wa-icon" />
             {copy.hero.secondaryCta}
           </a>
         </aside>

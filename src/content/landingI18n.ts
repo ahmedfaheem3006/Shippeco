@@ -80,8 +80,8 @@ const AR: LandingCopy = {
   langSwitchAria: 'Switch to English',
   hero: {
     badge: 'شحن سريع وموثوق • DHL Express',
-    titleLine1: 'شحن دولي من وإلى السعودية',
-    titleLine2: 'بأسعار تنافسية',
+    titleLine1: 'شحن دولي من وإلى',
+    titleLine2: 'السعودية بأسعار تنافسية',
     description: 'اشحن طرودك ومستنداتك عبر DHL Express بأسعار تنافسية مع شيب بيك. اطلب سعر شحنتك بسهولة وتابعها مع فريقنا حتى التسليم.',
     primaryCta: 'احسب سعر شحنتك',
     secondaryCta: 'كلّمنا على واتساب',

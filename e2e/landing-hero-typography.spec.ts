@@ -1,13 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// Hero title typography (two lines, one size, comfortable leading) and the
-// green WhatsApp CTA — rendered in a real browser at the agreed widths, in
+// Hero title typography (two lines, one size, Arabic leading 1.5) and the
+// green WhatsApp CTAs (hero + calculator side card) — rendered in a real browser at the agreed widths, in
 // Arabic (RTL) and English (LTR). API calls are answered locally; the
 // WhatsApp link is intercepted so no real chat is ever opened.
 
 const WIDTHS = [1920, 1440, 1280, 1024, 768, 430, 390, 375, 320]
 // Narrowest phones: a balanced three-line title at a readable size instead of shrinking further.
-const THREE_LINES_OK: Record<'ar' | 'en', number[]> = { ar: [375, 320], en: [320] }
+const THREE_LINES_OK: Record<'ar' | 'en', number[]> = { ar: [320], en: [320] }
+// Line height (÷ font size): Arabic 1.5 everywhere; English 1.2 desktop, 1.25 phones.
+const LEADING: Record<'ar' | 'en', [number, number]> = { ar: [1.49, 1.51], en: [1.19, 1.26] }
 
 async function open(page: Page, lang: 'ar' | 'en', width: number, motion: 'reduce' | 'no-preference' = 'reduce') {
   await page.emulateMedia({ reducedMotion: motion })
@@ -46,16 +48,16 @@ for (const lang of ['ar', 'en'] as const) {
       const where = `${lang} @${w}px`
       expect(m.lines, where).toHaveLength(2)
       expect(m.lines[0].fontSize, `${where}: both lines share one size`).toBe(m.lines[1].fontSize)
-      expect(m.lines[1].rows, `${where}: the blue line stays on one line`).toBe(1)
       if (THREE_LINES_OK[lang].includes(w)) {
         expect(m.totalRows, where).toBeLessThanOrEqual(3)
         expect(m.fs, `${where}: readable fallback size`).toBeGreaterThanOrEqual(28)
       } else {
+        expect(m.lines.map((l) => l.rows), `${where}: each line on one line`).toEqual([1, 1])
         expect(m.totalRows, `${where}: two lines`).toBe(2)
         expect(m.fs, `${where}: not shrunk below a readable size`).toBeGreaterThanOrEqual(26)
       }
-      expect(m.ratio, `${where}: line height 1.2–1.35`).toBeGreaterThanOrEqual(1.19)
-      expect(m.ratio, `${where}: line height 1.2–1.35`).toBeLessThanOrEqual(1.36)
+      expect(m.ratio, `${where}: line height`).toBeGreaterThanOrEqual(LEADING[lang][0])
+      expect(m.ratio, `${where}: line height`).toBeLessThanOrEqual(LEADING[lang][1])
       expect(m.inside, `${where}: inside the viewport`).toBe(true)
       expect(m.overflowX, `${where}: no horizontal scroll`).toBe(false)
     }
@@ -92,6 +94,30 @@ test('WhatsApp CTA: green, same link and new-tab behaviour, motion off for reduc
   const [popup] = await Promise.all([page.waitForEvent('popup'), wa.click()])
   expect(popup.url()).toMatch(/^https:\/\/wa\.me\//)
   expect(popup.url()).toBe(await wa.getAttribute('href'))
+})
+
+test('Arabic title split: white "شحن دولي من وإلى", light-blue "السعودية بأسعار تنافسية"', async ({ page }) => {
+  await open(page, 'ar', 1440)
+  const lines = page.locator('#hero-title > span')
+  await expect(lines.nth(0)).toHaveText('شحن دولي من وإلى')
+  await expect(lines.nth(1)).toHaveText('السعودية بأسعار تنافسية')
+  await expect(lines.nth(0)).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(lines.nth(1)).toHaveCSS('color', 'rgb(74, 163, 255)')
+})
+
+test('calculator side card: the WhatsApp button is the same green CTA with the same link', async ({ page, context }) => {
+  for (const w of [1440, 390]) {
+    await open(page, 'ar', w)
+    const btn = page.getByTestId('side-whatsapp-cta')
+    await btn.scrollIntoViewIfNeeded()
+    await expect(btn).toHaveText('كلّمنا على واتساب')
+    await expect(btn).toHaveCSS('color', 'rgb(255, 255, 255)')
+    expect(await btn.evaluate((el) => getComputedStyle(el, '::after').backgroundImage)).toMatch(/linear-gradient.*rgb\(18, 140, 74\)/)
+    expect(await btn.getAttribute('href')).toBe(await page.getByTestId('hero-whatsapp-cta').getAttribute('href'))
+  }
+  await context.route(/wa\.me|whatsapp\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/plain', body: 'intercepted' }))
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('side-whatsapp-cta').click()])
+  expect(popup.url()).toMatch(/^https:\/\/wa\.me\//)
 })
 
 test.describe('with motion', () => {

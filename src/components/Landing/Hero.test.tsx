@@ -14,8 +14,8 @@ describe('landing hero + navbar', () => {
   it('Arabic hero copy, real contact data, and an LCP image that is never lazy-loaded', () => {
     render(<LandingHero />)
     expect(screen.getByText('شحن سريع وموثوق • DHL Express')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('شحن دولي من وإلى السعودية')
-    expect(screen.getByText('بأسعار تنافسية')).toBeTruthy()
+    expect(screen.getByText('شحن دولي من وإلى')).toBeTruthy()
+    expect(screen.getByText('السعودية بأسعار تنافسية')).toBeTruthy()
     expect(screen.getByText(`شركة سعودية مسجلة · س.ت. ${COMPANY.commercialRegister}`)).toBeTruthy()
     expect(screen.getByTestId('hero-whatsapp-cta').getAttribute('href')).toBe(CONTACT.whatsappLink)
     expect(screen.getByTestId('hero-primary-cta').getAttribute('href')).toBe('#quote')
@@ -35,8 +35,9 @@ describe('landing hero + navbar', () => {
     expect(lines.length).toBe(2)
     // One font size for the whole title: no size classes on either line.
     for (const line of Array.from(lines)) expect(line.className).not.toMatch(/text-\[\d|text-(xs|sm|base|lg|xl|\dxl)\b/)
-    expect(lines[0].textContent).toBe('شحن دولي من وإلى السعودية')
-    expect(lines[1].textContent).toBe('بأسعار تنافسية')
+    expect(lines[0].textContent).toBe('شحن دولي من وإلى')
+    expect(lines[1].textContent).toBe('السعودية بأسعار تنافسية')
+    expect(lines[1].className).toContain('text-[#4aa3ff]')
     const wa = screen.getByTestId('hero-whatsapp-cta')
     expect(wa.getAttribute('href')).toBe(CONTACT.whatsappLink)
     expect(wa.getAttribute('target')).toBe('_blank')

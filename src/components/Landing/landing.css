@@ -116,19 +116,20 @@
   outline-offset: 3px;
 }
 
-/* Hero title: two lines (white line + blue line), one font size.
+/* Hero title: two lines (white line + light-blue line), one font size.
    The copy column is a size container and the font size is its width
-   divided by the first line's width in em (Arabic ~13.4em, English ~12.5em
-   with the tracking below) plus a small margin, so each line stays on one
-   line. Very narrow phones fall back to a balanced three-line title at a
-   readable size rather than shrinking further. Browsers without container
+   divided by the longest line's width in em (Arabic ~11.7em, English
+   ~12.5em with the tracking below) plus a small margin, so each line stays
+   on one line. Arabic leading is 1.5 at every width. Very narrow phones
+   fall back to a balanced three-line title at a readable size rather than
+   shrinking further. Browsers without container
    query units keep the vw fallback (the title may wrap to three lines). */
 .shp-hero-copy { container-type: inline-size; }
 .shp-hero-title { text-wrap: balance; }
 .shp-hero-title > span { display: block; }
 .shp-hero-title[data-lang='ar'] {
   font-size: clamp(30px, 6.2vw, 54px);
-  line-height: 1.32;
+  line-height: 1.5;
   letter-spacing: 0; /* Arabic letters join: never track them. */
 }
 .shp-hero-title[data-lang='en'] {
@@ -137,17 +138,16 @@
   letter-spacing: -0.015em;
 }
 @supports (font-size: 1cqi) {
-  .shp-hero-title[data-lang='ar'] { font-size: clamp(26px, 100cqi / 14, 56px); }
+  .shp-hero-title[data-lang='ar'] { font-size: clamp(26px, 100cqi / 12.2, 56px); }
   .shp-hero-title[data-lang='en'] { font-size: clamp(26px, 100cqi / 13, 52px); }
 }
-@container (max-width: 352px) {
+@container (max-width: 316px) {
   .shp-hero-title[data-lang='ar'] { font-size: 30px; }
 }
 @container (max-width: 335px) {
   .shp-hero-title[data-lang='en'] { font-size: 28px; }
 }
 @container (min-width: 480px) {
-  .shp-hero-title[data-lang='ar'] { line-height: 1.28; }
   .shp-hero-title[data-lang='en'] { line-height: 1.2; }
 }
 
