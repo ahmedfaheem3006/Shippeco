@@ -1,9 +1,10 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
-import { BadgeCheck, Building2, MapPin, MessageCircle, Calculator } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { BadgeCheck, Building2, MapPin, Calculator } from 'lucide-react'
 import heroImage from '../../assets/landing/shippec hero.webp'
 import { CONTACT } from '../../content/landingPageContent'
 import { useLanding } from '../../content/landingI18n'
 import { onAnchorClick } from './anchorScroll'
+import { WhatsAppIcon } from './WhatsAppIcon'
 
 const TRUST_ICONS = [BadgeCheck, MapPin, Building2]
 
@@ -65,16 +66,17 @@ export function LandingHero() {
 
       <div className="relative mx-auto flex max-w-7xl flex-col justify-end px-4 pb-44 pt-[66vw] sm:px-6 md:min-h-[min(92vh,820px)] md:justify-center md:pb-48 md:pt-28 lg:pb-52">
         {/* Copy stays on the right in both languages — the van is on the left of the photo. */}
-        {/* English lines are longer than Arabic: the column is narrower so the copy stays clear of the van. */}
-        <div className={`max-w-2xl ${ar ? 'md:w-[60%] lg:w-[58%]' : 'md:ml-auto md:w-[54%] lg:w-[48%] xl:w-[44%]'}`} dir={copy.dir}>
+        {/* The column is a size container: the title's font size follows its width so each title line stays on one line (see .shp-hero-copy in landing.css). */}
+        <div className={`shp-hero-copy max-w-[760px] ${ar ? 'md:w-[66%] lg:w-[64%]' : 'md:ml-auto md:w-[62%] lg:w-[58%] xl:w-[56%]'}`} dir={copy.dir}>
           <span className="shp-animate-in inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-sm sm:text-sm">
             <span className="h-2 w-2 rounded-full bg-[#ffcc00] shadow-[0_0_10px_#ffcc00]" aria-hidden="true" />
             {copy.hero.badge}
           </span>
           <h1
             id="hero-title"
-            className={`mt-5 font-extrabold leading-[1.2] text-white ${ar ? 'text-[32px] sm:text-[40px] lg:text-[46px] xl:text-[54px]' : 'text-[30px] sm:text-[38px] lg:text-[42px] xl:text-[48px]'}`}
-            style={{ textWrap: 'balance' } as CSSProperties}
+            className="shp-hero-title mt-5 font-extrabold text-white"
+            data-lang={copy.lang}
+            data-testid="hero-title"
           >
             <span className="shp-animate-in block" style={{ animationDelay: '0.08s' }}>{copy.hero.titleLine1}</span>
             <span className="shp-animate-in block text-[#4aa3ff]" style={{ animationDelay: '0.18s' }}>{copy.hero.titleLine2}</span>
@@ -96,10 +98,10 @@ export function LandingHero() {
               href={CONTACT.whatsappLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="shp-btn inline-flex h-[52px] whitespace-nowrap items-center justify-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-7 text-[15px] font-bold text-white backdrop-blur-sm hover:border-[#25D366]/70 hover:bg-[#25D366]/15"
+              className="shp-btn shp-wa inline-flex h-[52px] whitespace-nowrap items-center justify-center gap-2.5 rounded-2xl px-7 text-[15px] font-extrabold text-white"
               data-testid="hero-whatsapp-cta"
             >
-              <MessageCircle size={18} aria-hidden="true" />
+              <WhatsAppIcon size={20} className="shp-wa-icon" />
               {copy.hero.secondaryCta}
             </a>
           </div>

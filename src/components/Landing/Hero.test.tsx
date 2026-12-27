@@ -26,6 +26,26 @@ describe('landing hero + navbar', () => {
     expect(img.getAttribute('width')).toBe('1344')
   })
 
+  it('title: exactly two line spans sharing one size class; WhatsApp CTA keeps its link and uses the green style', () => {
+    render(<LandingHero />)
+    const h1 = screen.getByTestId('hero-title')
+    expect(h1.className).toContain('shp-hero-title')
+    expect(h1.getAttribute('data-lang')).toBe('ar')
+    const lines = h1.querySelectorAll(':scope > span')
+    expect(lines.length).toBe(2)
+    // One font size for the whole title: no size classes on either line.
+    for (const line of Array.from(lines)) expect(line.className).not.toMatch(/text-\[\d|text-(xs|sm|base|lg|xl|\dxl)\b/)
+    expect(lines[0].textContent).toBe('شحن دولي من وإلى السعودية')
+    expect(lines[1].textContent).toBe('بأسعار تنافسية')
+    const wa = screen.getByTestId('hero-whatsapp-cta')
+    expect(wa.getAttribute('href')).toBe(CONTACT.whatsappLink)
+    expect(wa.getAttribute('target')).toBe('_blank')
+    expect(wa.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(wa.className).toContain('shp-wa')
+    expect(wa.querySelector('svg.shp-wa-icon')?.getAttribute('aria-hidden')).toBe('true')
+    expect(wa.textContent).toBe('كلّمنا على واتساب')
+  })
+
   it('switches to English without a reload', async () => {
     render(<><LandingHeader /><LandingHero /></>)
     fireEvent.click(screen.getByTestId('landing-lang-toggle'))
