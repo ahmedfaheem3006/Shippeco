@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isMarketingLocation, safeReferrer } from './publicAnalytics'
+import { isMarketingLocation, safeReferrer, safeMarketingPageLocation, publicShipmentRoute } from './publicAnalytics'
 
 const homepage = new URL('https://shippec.com/')
 
@@ -29,5 +29,20 @@ describe('public analytics route isolation', () => {
     expect(safeReferrer('https://shippeco.com/verify-email?token=private')).toBe('')
     expect(safeReferrer('')).toBe('')
     expect(safeReferrer('javascript:alert(1)')).toBe('')
+  })
+})
+
+describe('campaign attribution and route dimensions', () => {
+  it('keeps allowed campaign parameters and removes unrelated values and fragment', () => {
+    const url = new URL('https://shippec.com/?gclid=Test_abc-123&utm_source=google&utm_medium=cpc&utm_id=21003163403&utm_campaign=shippec_quote&utm_term=private%20text&email=private%40example.com&phone=555123456#quote')
+    expect(safeMarketingPageLocation(url)).toBe('https://shippec.com/?gclid=Test_abc-123&utm_source=google&utm_medium=cpc&utm_campaign=shippec_quote&utm_id=21003163403')
+    expect(safeMarketingPageLocation(new URL('https://shippec.com/pay/?gclid=Test_abc'))).toBe('https://shippec.com/')
+    expect(safeMarketingPageLocation(new URL('https://shippec.com/?utm_campaign=private%40example.com&gclid=bad%20value'))).toBe('https://shippec.com/')
+  })
+  it('classifies direction by the shipment countries rather than the phone country', () => {
+    expect(publicShipmentRoute('US', 'SA')).toEqual({ origin_country: 'US', destination_country: 'SA', shipment_direction: 'inbound' })
+    expect(publicShipmentRoute('SA', 'GB').shipment_direction).toBe('outbound')
+    expect(publicShipmentRoute('SA', 'SA').shipment_direction).toBe('domestic')
+    expect(publicShipmentRoute('', 'SA').shipment_direction).toBe('unknown')
   })
 })
