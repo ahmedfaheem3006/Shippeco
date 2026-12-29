@@ -7,7 +7,7 @@ import { useLanding } from '../../../content/landingI18n'
 import { countryLabel, useJourney } from '../../../content/journeyI18n'
 import { newClientRequestId, submitQuoteRequest, QuoteRequestError } from '../../../services/quoteRequestService'
 import { AutoHeight, DURATION, stageMotion, useMotionTransition } from '../motion'
-import { trackPublicRequest } from '../publicAnalytics'
+import { trackPublicRequest, trackPublicEvent, publicShipmentRoute } from '../publicAnalytics'
 import { onServiceRequested } from './journeyBus'
 import { initialJourneyState, parseDecimal, type JourneyState, type PartyState, type Stage } from './journeyState'
 import { COUNTRIES } from '../../../utils/countries'
@@ -61,12 +61,21 @@ export function LandingShippingJourney() {
   // failure reuses it (so a request the server DID save isn't saved twice),
   // and it's only replaced after a confirmed success.
   const clientRequestId = useRef<string>('')
+  const submissionInFlight = useRef(false)
+  const reportedSteps = useRef(new Set<string>())
+  const journeyStarted = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
   const stageTransition = useMotionTransition(DURATION.base)
 
   const update: Updater = (fn) => setState((s) => fn(s))
+  const routeForAnalytics = () => publicShipmentRoute(state.origin, state.destination)
+  const reportProgress = (step?: 'route' | 'details' | 'path' | 'waybill') => {
+    if (!journeyStarted.current && trackPublicEvent('quote_start', routeForAnalytics())) journeyStarted.current = true
+    if (step && !reportedSteps.current.has(step) &&
+        trackPublicEvent('quote_step_completed', { ...routeForAnalytics(), step })) reportedSteps.current.add(step)
+  }
   const goTo = (stage: Stage) => {
     setSubmit((prev) => (prev.status === 'error' ? { status: 'idle' } : prev))
     update((s) => {
@@ -122,9 +131,11 @@ export function LandingShippingJourney() {
   }, [state.stage, submit.status === 'success'])
 
   const send = async (kind: 'contact' | 'waybill') => {
-    if (submit.status === 'submitting') return // duplicate-click guard
+    if (submit.status === 'submitting' || submissionInFlight.current) return // duplicate-click guard
+    submissionInFlight.current = true
     if (!clientRequestId.current) clientRequestId.current = newClientRequestId()
     setSubmit({ status: 'submitting', kind })
+    reportProgress()
     try {
       const { buildContactPayload, buildWaybillPayload } = await import('./journeyPhone')
       const payload =
@@ -134,9 +145,10 @@ export function LandingShippingJourney() {
       await submitQuoteRequest({ ...payload, website: honeypot })
       // Success is only shown once the server has confirmed the save.
       setSubmit({ status: 'success', kind })
-      trackPublicRequest(kind)
+      trackPublicRequest(kind, routeForAnalytics())
       clientRequestId.current = ''
     } catch (err) {
+      trackPublicEvent('quote_error', { ...routeForAnalytics(), request_kind: kind })
       const fieldErrors: Record<string, string> = {}
       if (err instanceof QuoteRequestError) {
         for (const fe of err.fieldErrors ?? []) if (fe.field && fe.field !== 'website') fieldErrors[fe.field] = fe.message
@@ -150,10 +162,14 @@ export function LandingShippingJourney() {
       // A waybill rejected by the server over a specific field goes back to
       // the form so the visitor can see and fix it (data is kept as-is).
       if (kind === 'waybill' && Object.keys(fieldErrors).length) update((s) => ({ ...s, stage: 'waybill' }))
+    } finally {
+      submissionInFlight.current = false
     }
   }
 
   const startOver = () => {
+    journeyStarted.current = false
+    reportedSteps.current.clear()
     setState(initialJourneyState())
     setSubmit({ status: 'idle' })
     setContactFrom('path')
@@ -292,8 +308,9 @@ export function LandingShippingJourney() {
                       state={state}
                       update={update}
                       headingRef={headingRef}
-                      onContinue={() => goTo('details')}
+                      onContinue={() => { reportProgress('route'); goTo('details') }}
                       onContactInstead={() => {
+                        reportProgress()
                         setContactFrom('route')
                         goTo('contact')
                       }}
@@ -305,8 +322,9 @@ export function LandingShippingJourney() {
                       update={update}
                       headingRef={headingRef}
                       onBack={() => goTo('route')}
-                      onContinue={() => goTo('path')}
+                      onContinue={() => { reportProgress('details'); goTo('path') }}
                       onContactInstead={() => {
+                        reportProgress()
                         setContactFrom('details')
                         goTo('contact')
                       }}
@@ -317,6 +335,7 @@ export function LandingShippingJourney() {
                       headingRef={headingRef}
                       onBack={() => goTo('details')}
                       onChoose={(path) => {
+                        reportProgress('path')
                         if (path === 'contact') setContactFrom('path')
                         goTo(path)
                       }}
@@ -341,7 +360,7 @@ export function LandingShippingJourney() {
                       headingRef={headingRef}
                       serverErrors={submit.kind === 'waybill' ? submit.fieldErrors : undefined}
                       onBack={() => goTo('path')}
-                      onContinue={() => goTo('review')}
+                      onContinue={() => { reportProgress('waybill'); goTo('review') }}
                     />
                   )}
                   {state.stage === 'review' && (
