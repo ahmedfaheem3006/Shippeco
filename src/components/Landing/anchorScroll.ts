@@ -7,7 +7,7 @@ export function scrollToSection(hash: string, focusSelector?: string) {
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const top = el.getBoundingClientRect().top + window.scrollY - 84
   window.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
-  if (history.replaceState) history.replaceState(null, '', hash)
+  if (history.replaceState) history.replaceState(history.state, '', window.location.pathname + window.location.search + hash)
   if (focusSelector) {
     window.setTimeout(() => (document.querySelector(focusSelector) as HTMLElement | null)?.focus({ preventScroll: true }), reduce ? 0 : 550)
   }

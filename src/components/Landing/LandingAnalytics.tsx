@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isMarketingLocation, safeReferrer } from './publicAnalytics'
+import { isMarketingLocation, safeReferrer, safeMarketingPageLocation, trackPublicEvent } from './publicAnalytics'
 
 // Analytics is intentionally restricted to the public marketing homepage.
 // Do not put this tag in index.html or App.tsx: the ERP, customer area,
@@ -8,7 +8,6 @@ const ID = 'G-MLJ3MGNXFR'
 const CONSENT_KEY = 'shippec.analytics-consent.v1'
 const SCRIPT_ID = 'shippec-public-ga4'
 const DISABLE_KEY = 'ga-disable-G-MLJ3MGNXFR'
-const PAGE_LOCATION = 'https://shippec.com/'
 const PAGE_TITLE = 'SHIPPEC | شيب بيك للخدمات اللوجستية'
 type Choice = 'accepted' | 'declined'
 type AnalyticsWindow = Window & {
@@ -58,7 +57,7 @@ function startAnalytics(sendPageView: boolean) {
   if (!isMarketingLocation(w.location)) return
   w[DISABLE_KEY] = false
   const page = {
-    page_location: PAGE_LOCATION,
+    page_location: safeMarketingPageLocation(window.location),
     page_title: PAGE_TITLE,
     page_referrer: safeReferrer(document.referrer),
   }
@@ -127,8 +126,17 @@ export function LandingAnalytics({ lang }: { lang: string }) {
             const url = new URL(link.href, window.location.href)
             const name = url.protocol === 'tel:' ? 'phone_click' :
               url.protocol === 'https:' && ['wa.me', 'api.whatsapp.com', 'web.whatsapp.com'].includes(url.hostname)
-                ? 'whatsapp_click' : null
-            if (name) w.gtag?.('event', name, { send_to: ID, page_location: PAGE_LOCATION, page_title: PAGE_TITLE })
+                ? 'whatsapp_click' :
+                url.origin === window.location.origin && url.pathname === '/' && url.hash === '#quote'
+                  ? 'quote_cta_click' : null
+            const position = link.closest('[data-testid="landing-fab"]') ? 'floating' :
+              link.closest('[data-testid="landing-hero"]') ? 'hero' :
+              link.closest('[data-testid="calculator-side-card"]') ? 'calculator_side' :
+              link.closest('[data-testid="landing-header"]') ? 'header' :
+              link.closest('#visit') ? 'visit' :
+              link.closest('footer') ? 'footer' :
+              name === 'quote_cta_click' ? 'page_cta' : 'other'
+            if (name) trackPublicEvent(name, { cta_position: position })
           } catch {
             // Analytics must never interrupt navigation.
           }
